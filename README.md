@@ -1,0 +1,92 @@
+# Vitals
+
+Omarchy bar system monitor. Pin CPU, memory, network, and more side by side, then click the bar to open the dashboard.
+
+Based on [niraletter/vitals](https://github.com/niraletter/vitals).
+
+![preview](preview.png)
+
+## Install
+
+If you already use the original `vitals` plugin, remove it first so the bar slot is free:
+
+```bash
+omarchy plugin remove vitals --yes
+```
+
+Then:
+
+```bash
+omarchy plugin add https://github.com/lxp-git/omarchy-vitals.git --enable
+```
+
+Restart the shell if the bar does not pick it up:
+
+```bash
+omarchy restart shell
+```
+
+## What this fork changes
+
+| | Original | This fork |
+| :--- | :--- | :--- |
+| **Bar** | One pinned metric | Several at once, reserved-width slots |
+| **Network / disk** | Down or read only | Down + up, read + write |
+| **Hover preview** | Always on | Off by default (`barTooltip: true` to restore) |
+| **Middle-click tile** | Replaces the pin | Toggles that metric on the bar |
+
+## Configuration
+
+Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
+
+```json
+{
+  "id": "lxp.vitals",
+  "barMetric": "cpu",
+  "barMetrics": ["cpu", "memory", "network"],
+  "barTooltip": false,
+  "cpuCoreViewMode": "bar",
+  "gpuGraphEnabled": true,
+  "moduleGraphEnabled": {
+    "cpu": false,
+    "memory": false
+  },
+  "moduleGridHeight": 300,
+  "processListHeight": 255,
+  "pollIntervalMs": 3000
+}
+```
+
+**Options:**
+- `barMetrics`: metrics to show on the bar (`cpu`, `memory`, `network`, `disk`, `gpu`, `storage`). Middle-click a dashboard tile to toggle one.
+- `barMetric`: fallback when `barMetrics` is missing (original single-pin configs still work).
+- `barTooltip`: `false` (default) hides the hover preview. Set `true` to show it. The preview prefers IPv4 so a long IPv6 address does not stretch the bubble.
+- `cpuCoreViewMode`: `bar`, `fill`, or `spark`
+- `pollIntervalMs`: 500–15000 ms (default 3000)
+
+## Controls
+
+| Context | Action | Result |
+| :--- | :--- | :--- |
+| **Bar** | Left-click | Open/close dashboard |
+| | Middle-click | Refresh |
+| **Dashboard** | Left-click tile | Expand/collapse |
+| | Middle-click tile | Pin or unpin on the bar (at least one stays) |
+| | Right-click tile | Toggle sparkline (CPU, memory, network, disk, GPU) |
+| | Click **−** / **+** | Slow down or speed up polling |
+| | Click **↻** | Refresh now |
+
+Process list, GPU switching, and layout split follow the original plugin.
+
+## Updating and removing
+
+```bash
+omarchy plugin update lxp.vitals
+omarchy plugin disable lxp.vitals
+omarchy plugin enable lxp.vitals
+omarchy plugin remove lxp.vitals --yes
+```
+
+## License
+
+MIT. Original work by [niraletter](https://github.com/niraletter/vitals).
