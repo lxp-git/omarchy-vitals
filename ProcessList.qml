@@ -292,6 +292,7 @@ ColumnLayout {
                   Text {
                     Layout.fillWidth: true
                     text: root.processDisplayName(processRow.modelData)
+                    textFormat: Text.PlainText
                     color: root.barForeground
                     font.family: Style.font.family
                     font.pixelSize: Style.font.bodySmall
@@ -348,6 +349,7 @@ ColumnLayout {
                 Text {
                   Layout.fillWidth: true
                   text: processRow.modelData.fullCommand || processRow.modelData.command || ""
+                  textFormat: Text.PlainText
                   color: root.mutedText
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -359,6 +361,7 @@ ColumnLayout {
                   visible: text !== ""
                   Layout.fillWidth: true
                   text: root.processGpuDetails(processRow.modelData.pid)
+                  textFormat: Text.PlainText
                   color: root.mutedText
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -368,6 +371,7 @@ ColumnLayout {
                   Layout.fillWidth: true
                   Text {
                     text: "PID " + String(processRow.modelData.pid || "--") + " · PPID " + String(processRow.modelData.ppid || "--") + " · " + root.processMemoryLabel(processRow.modelData)
+                    textFormat: Text.PlainText
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -412,6 +416,7 @@ ColumnLayout {
                   Layout.fillWidth: true
                   visible: root.processTreeRows(processRow.modelData.pid).length > 0
                   text: root.processTreeBlockText(processRow.modelData.pid)
+                  textFormat: Text.PlainText
                   color: root.barForeground
                   font.family: root.processTreeFontFamily
                   font.pixelSize: Style.font.caption
@@ -479,6 +484,7 @@ ColumnLayout {
           visible: root.actionMessage !== ""
           Layout.fillWidth: true
           text: root.actionMessage
+          textFormat: Text.PlainText
           color: root.mutedText
           font.family: Style.font.family
           font.pixelSize: Style.font.caption

@@ -126,7 +126,35 @@ Ui.Panel {
 
   property var pendingProcess: null
   property bool pendingForceKill: false
+  property string pendingStarttime: ""
   property string actionMessage: ""
+  property var procDeadlineAt: ({})
+  readonly property int capProcfs: 65536
+  readonly property int capSensors: 262144
+  readonly property int capProcessList: 524288
+  readonly property int capNetworkSs: 524288
+  readonly property int capGpuFdInfo: 1048576
+  readonly property int capIntelGpu: 262144
+  readonly property int capPci: 131072
+  readonly property int capSmall: 4096
+  readonly property var allowedBins: ({
+    "/usr/bin/cat": true,
+    "/usr/bin/timeout": true,
+    "/usr/bin/bash": true,
+    "/usr/bin/head": true,
+    "/usr/bin/ss": true,
+    "/usr/bin/ip": true,
+    "/usr/bin/sensors": true,
+    "/usr/bin/nvidia-smi": true,
+    "/usr/bin/lspci": true,
+    "/usr/bin/lscpu": true,
+    "/usr/bin/df": true,
+    "/usr/bin/find": true,
+    "/usr/bin/test": true,
+    "/usr/bin/kill": true,
+    "/usr/bin/intel_gpu_top": true,
+    "/usr/bin/false": true
+  })
   property string processCountLabel: "PROCESSES (0/0)"
 
   // The handle between the metric grid and process list keeps both regions
@@ -197,11 +225,134 @@ Ui.Panel {
     console.warn("Vitals:", kind, detail || "")
   }
 
-  function runTimedCommand(proc, timeoutSec, command) {
+  function clipPlain(value, maxLen) {
+    var text = String(value || "")
+    var limit = Number(maxLen) || 0
+    if (limit > 0 && text.length > limit) return text.slice(0, limit)
+    return text
+  }
+
+  function takeBoundedStdout(text, bytes, maxBytes) {
+    var size = Number(bytes)
+    if (!isFinite(size)) size = (typeof text === "string") ? text.length : 0
+    if (size > maxBytes) return null
+    if (typeof text !== "string") return null
+    return text
+  }
+
+  function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'"
+  }
+
+  function boundedArgvCommand(timeoutSec, maxBytes, argv) {
+    if (!argv || !argv.length || !allowedBins[argv[0]]) {
+      warnParseFailure("command", argv && argv[0])
+      return ["/usr/bin/false"]
+    }
+    var quoted = []
+    for (var i = 0; i < argv.length; i++) quoted.push(shellQuote(argv[i]))
+    var sec = Math.max(1, Math.min(20, Number(timeoutSec) || 2))
+    var cap = Math.max(2, Number(maxBytes) || 4096) + 1
+    return ["/usr/bin/bash", "-c",
+      "set -o pipefail; /usr/bin/timeout --kill-after=1s " + sec + "s " + quoted.join(" ")
+      + " | /usr/bin/head -c " + cap]
+  }
+
+  function boundedShellCommand(timeoutSec, maxBytes, inner) {
+    var sec = Math.max(1, Math.min(20, Number(timeoutSec) || 2))
+    var cap = Math.max(2, Number(maxBytes) || 4096) + 1
+    return ["/usr/bin/bash", "-c",
+      "set -o pipefail; /usr/bin/timeout --kill-after=1s " + sec + "s /usr/bin/bash -c "
+      + shellQuote(inner) + " | /usr/bin/head -c " + cap]
+  }
+
+  function setProcDeadline(name, timeoutSec) {
+    var next = Object.assign({}, procDeadlineAt)
+    next[name] = Date.now() + Math.max(1, Number(timeoutSec) || 2) * 1000 + 1500
+    procDeadlineAt = next
+  }
+
+  function runBounded(proc, name, timeoutSec, maxBytes, argv) {
     if (!proc || proc.running) return false
-    proc.command = ["timeout", String(timeoutSec)].concat(command)
+    proc.command = boundedArgvCommand(timeoutSec, maxBytes, argv)
+    setProcDeadline(name, timeoutSec)
     proc.running = true
     return true
+  }
+
+  function runBoundedShell(proc, name, timeoutSec, maxBytes, inner) {
+    if (!proc || proc.running) return false
+    proc.command = boundedShellCommand(timeoutSec, maxBytes, inner)
+    setProcDeadline(name, timeoutSec)
+    proc.running = true
+    return true
+  }
+
+  function stopProcTree(proc) {
+    if (proc && proc.running) proc.signal(15)
+  }
+
+  function namedMonitorProcs() {
+    return [
+      ["memInfoProc", memInfoProc],
+      ["cpuProc", cpuProc],
+      ["processProc", processProc],
+      ["uptimeProc", uptimeProc],
+      ["cpuInfoProc", cpuInfoProc],
+      ["cpuTemperatureProc", cpuTemperatureProc],
+      ["cpuTopologyProc", cpuTopologyProc],
+      ["networkProc", networkProc],
+      ["networkInfoProc", networkInfoProc],
+      ["networkProcessProc", networkProcessProc],
+      ["diskProc", diskProc],
+      ["mountProc", mountProc],
+      ["pressureProc", pressureProc],
+      ["gpuDiscoveryProc", gpuDiscoveryProc],
+      ["nvidiaProc", nvidiaProc],
+      ["nvidiaProcessProc", nvidiaProcessProc],
+      ["gpuFdInfoProc", gpuFdInfoProc],
+      ["intelGpuTopProc", intelGpuTopProc],
+      ["intelGpuSetupCheckProc", intelGpuSetupCheckProc],
+      ["gpuSensorFindProc", gpuSensorFindProc],
+      ["gpuHwmonBatchProc", gpuHwmonBatchProc],
+      ["gpuTemperatureProc", gpuTemperatureProc],
+      ["gpuVramUsedProc", gpuVramUsedProc],
+      ["gpuVramTotalProc", gpuVramTotalProc],
+      ["actionProc", actionProc]
+    ]
+  }
+
+  function reapOverdueProcs() {
+    var now = Date.now()
+    var named = namedMonitorProcs()
+    for (var i = 0; i < named.length; i++) {
+      var proc = named[i][1]
+      var deadline = procDeadlineAt[named[i][0]]
+      if (proc && proc.running && deadline && now >= deadline) stopProcTree(proc)
+    }
+  }
+
+  function stopAllMonitorProcs() {
+    var named = namedMonitorProcs()
+    for (var i = 0; i < named.length; i++) stopProcTree(named[i][1])
+  }
+
+  function isSafeUsername(name) {
+    return /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(String(name || ""))
+  }
+
+  function isSafeGpuHwmonTempPath(path, bdf) {
+    if (!isFixedPciBdf(bdf)) return false
+    path = String(path || "")
+    if (path.indexOf("\0") !== -1 || path.indexOf("..") !== -1) return false
+    if (path.indexOf("/sys/bus/pci/devices/" + bdf + "/hwmon/") !== 0) return false
+    return /\/hwmon[0-9]+\/temp[0-9]+_input$/.test(path)
+  }
+
+  function gpuSysfsFile(bdf, name) {
+    if (!isFixedPciBdf(bdf)) return ""
+    if (name !== "mem_info_vram_used" && name !== "mem_info_vram_total") return ""
+    return "/sys/bus/pci/devices/" + bdf + "/" + name
   }
 
   function usageIsUrgent(value) {
@@ -659,26 +810,17 @@ Ui.Panel {
   function refreshCpu(includeCores) {
     // Keep per-core samples flowing when CPU is pinned so the bar tooltip stays current.
     cpuIncludeCores = (includeCores !== false) || barShows("cpu")
-    if (cpuProc.running) return
-    cpuProc.command = ["cat", "/proc/stat"]
-    cpuProc.running = true
+    runBounded(cpuProc, "cpuProc", 2, capProcfs, ["/usr/bin/cat", "/proc/stat"])
   }
 
   function refreshMemory() {
-    if (memInfoProc.running) return
-    memInfoProc.command = ["cat", "/proc/meminfo"]
-    memInfoProc.running = true
+    runBounded(memInfoProc, "memInfoProc", 2, capProcfs, ["/usr/bin/cat", "/proc/meminfo"])
   }
 
   function refreshSystem() {
-    if (!uptimeProc.running) {
-      uptimeProc.command = ["cat", "/proc/uptime"]
-      uptimeProc.running = true
-    }
-    if (!cpuInfoLoaded && !cpuInfoProc.running) {
-      cpuInfoProc.command = ["lscpu", "-J"]
-      cpuInfoProc.running = true
-    }
+    runBounded(uptimeProc, "uptimeProc", 2, capSmall, ["/usr/bin/cat", "/proc/uptime"])
+    if (!cpuInfoLoaded)
+      runBounded(cpuInfoProc, "cpuInfoProc", 3, capProcfs, ["/usr/bin/lscpu", "-J"])
   }
 
   function refreshCpuTemperature(force) {
@@ -686,39 +828,39 @@ Ui.Panel {
     var now = Date.now()
     if (!force && now - lastSensorsAt < 10000 && !cpuCoresExpanded) return
     lastSensorsAt = now
-    cpuTemperatureProc.command = ["sensors", "-j"]
-    cpuTemperatureProc.running = true
+    runBounded(cpuTemperatureProc, "cpuTemperatureProc", 3, capSensors, ["/usr/bin/sensors", "-j"])
   }
 
   function refreshGpuHwmonBatch() {
     if (gpuHwmonBatchProc.running) return
     var bdfs = gpuBdfList()
     if (!bdfs.length) return
-    var script = "for bdf in " + bdfs.join(" ") + "; do "
+    var safe = []
+    for (var i = 0; i < bdfs.length; i++) {
+      if (isFixedPciBdf(bdfs[i])) safe.push(bdfs[i])
+    }
+    if (!safe.length) return
+    var script = "for bdf in " + safe.join(" ") + "; do "
       + "[ -d \"/sys/bus/pci/devices/$bdf\" ] || continue; "
       + "best_fan=0; "
       + "for fan in /sys/bus/pci/devices/$bdf/hwmon/hwmon*/fan*_input; do "
       + "[ -f \"$fan\" ] || continue; "
-      + "v=$(cat \"$fan\" 2>/dev/null) || continue; "
+      + "v=$(/usr/bin/cat \"$fan\" 2>/dev/null) || continue; "
       + "[ \"${v%%.*}\" -gt 0 ] 2>/dev/null || continue; "
       + "[ \"$v\" -gt \"$best_fan\" ] 2>/dev/null && best_fan=$v; "
       + "done; "
-      + "[ \"$best_fan\" -gt 0 ] 2>/dev/null && echo \"$bdf fan $best_fan\"; "
+      + "[ \"$best_fan\" -gt 0 ] 2>/dev/null && /usr/bin/printf '%s fan %s\\n' \"$bdf\" \"$best_fan\"; "
       + "done"
-    gpuHwmonBatchProc.command = ["bash", "-c", script]
-    gpuHwmonBatchProc.running = true
+    runBoundedShell(gpuHwmonBatchProc, "gpuHwmonBatchProc", 3, capSmall, script)
   }
 
   function refreshNetworkRates() {
-    if (networkProc.running) return
-    networkProc.command = ["cat", "/proc/net/dev"]
-    networkProc.running = true
+    runBounded(networkProc, "networkProc", 2, capProcfs, ["/usr/bin/cat", "/proc/net/dev"])
   }
 
   function refreshNetworkDetails() {
     if (!networkInfoProc.running) {
-      networkInfoProc.command = ["ip", "-j", "addr", "show", "up", "scope", "global"]
-      networkInfoProc.running = true
+      runBounded(networkInfoProc, "networkInfoProc", 3, capSensors, ["/usr/bin/ip", "-j", "addr", "show", "up", "scope", "global"])
     }
     var now = Date.now()
     if (expandedModule === "network" || barShows("network") || now - lastNetworkProcessAt >= 15000)
@@ -733,39 +875,31 @@ Ui.Panel {
   function refreshNetworkProcesses() {
     if (networkProcessProc.running) return
     lastNetworkProcessAt = Date.now()
-    networkProcessProc.command = ["bash", "-c", "ss -H -tanpi 2>/dev/null"]
-    networkProcessProc.running = true
+    runBounded(networkProcessProc, "networkProcessProc", 5, capNetworkSs, ["/usr/bin/ss", "-H", "-tanpi"])
   }
 
   function refreshCpuTopology() {
     if (cpuTopologyLoaded || cpuTopologyProc.running) return
-    cpuTopologyProc.command = ["bash", "-c",
+    runBoundedShell(cpuTopologyProc, "cpuTopologyProc", 3, capSmall,
       "for d in /sys/devices/system/cpu/cpu[0-9]*; do "
-      + "n=${d##*cpu}; c=$(cat \"$d/topology/core_id\" 2>/dev/null) || continue; "
-      + "[ -n \"$c\" ] && echo \"$n $c\"; done"]
-    cpuTopologyProc.running = true
+      + "n=${d##*cpu}; c=$(/usr/bin/cat \"$d/topology/core_id\" 2>/dev/null) || continue; "
+      + "[ -n \"$c\" ] && /usr/bin/printf '%s %s\\n' \"$n\" \"$c\"; done")
   }
 
   function refreshDisk() {
-    if (diskProc.running) return
-    diskProc.command = ["cat", "/proc/diskstats"]
-    diskProc.running = true
+    runBounded(diskProc, "diskProc", 2, capProcfs, ["/usr/bin/cat", "/proc/diskstats"])
   }
 
   function refreshMounts() {
-    if (mountProc.running) return
-    mountProc.command = ["df", "-B1", "--output=source,target,used,size,pcent"]
-    mountProc.running = true
+    runBounded(mountProc, "mountProc", 3, capProcfs, ["/usr/bin/df", "-B1", "--output=source,target,used,size,pcent"])
   }
 
   function refreshPressure() {
-    if (pressureProc.running) return
-    pressureProc.command = ["bash", "-c",
+    runBoundedShell(pressureProc, "pressureProc", 2, capSmall,
       "for kind in cpu memory io; do "
       + "f=/proc/pressure/$kind; [ -f \"$f\" ] || continue; "
-      + "line=$(head -1 \"$f\" 2>/dev/null) || continue; "
-      + "echo \"$kind $line\"; done"]
-    pressureProc.running = true
+      + "line=$(/usr/bin/head -c 256 \"$f\") || continue; "
+      + "/usr/bin/printf '%s %s\\n' \"$kind\" \"$line\"; done")
   }
 
   function setPrimaryNetworkInterface(name) {
@@ -886,16 +1020,13 @@ Ui.Panel {
 
   function refreshProcesses() {
     if (!opened) return
-    if (processProc.running) return
-    runTimedCommand(processProc, processProcTimeoutSec, [
-      "bash", "-c", ProcessLogic.buildProcessRefreshScript()])
+    runBoundedShell(processProc, "processProc", processProcTimeoutSec, capProcessList,
+      ProcessLogic.buildProcessRefreshScript())
   }
 
   function refreshGpuDiscovery(force) {
-    if (gpuDiscoveryProc.running) return
     if (!force && availableGpus.length) return
-    gpuDiscoveryProc.command = ["lspci", "-Dnn"]
-    gpuDiscoveryProc.running = true
+    runBounded(gpuDiscoveryProc, "gpuDiscoveryProc", 3, capPci, ["/usr/bin/lspci", "-Dnn"])
   }
 
   function metricOrUnknown(value) {
@@ -1283,45 +1414,53 @@ Ui.Panel {
     var seen = ({})
     for (var index = startIndex; index < rows.length; index++) {
       var fields = rows[index].split("\t")
-      if (fields.length < 8) continue
+      if (fields.length < 9) continue
       var pid = Number(fields[0]) || 0
       if (!pid) continue
       var key = String(pid)
       seen[key] = true
       var cpu = instantProcessCpuPercent(pid, fields[3], fields[4], deltaSystem, coreCount)
-      var rss = Number(fields[5]) || 0
-      var pss = Number(fields[6]) || 0
+      var starttime = String(fields[5] || "").trim()
+      if (!/^[0-9]+$/.test(starttime)) continue
+      var rss = Number(fields[6]) || 0
+      var pss = Number(fields[7]) || 0
+      var username = clipPlain(String(fields[2] || "").trim(), 64)
+      var command = clipPlain(String(fields[8] || "").trim(), 128)
+      var fullCommand = clipPlain(fields.slice(9).join("\t").trim(), 512)
       var proc = processRecordsByPid[key]
       if (!proc) {
         proc = {
           pid: pid,
           ppid: Number(fields[1]) || 0,
-          username: String(fields[2] || "").trim(),
+          username: username,
           cpu: cpu,
+          starttime: starttime,
           rssKB: rss,
           pssKB: pss,
           memoryKB: pss > 0 ? pss : rss,
           memoryCalculation: pss > 0 ? "pss" : "rss",
-          command: String(fields[7] || "").trim(),
-          fullCommand: fields.slice(8).join("\t").trim()
+          command: command,
+          fullCommand: fullCommand
         }
         processRecordsByPid[key] = proc
       } else {
         proc.ppid = Number(fields[1]) || 0
-        proc.username = String(fields[2] || "").trim()
+        proc.username = username
         proc.cpu = cpu
+        proc.starttime = starttime
         proc.rssKB = rss
         proc.pssKB = pss
         proc.memoryKB = pss > 0 ? pss : rss
         proc.memoryCalculation = pss > 0 ? "pss" : "rss"
-        proc.command = String(fields[7] || "").trim()
-        proc.fullCommand = fields.slice(8).join("\t").trim()
+        proc.command = command
+        proc.fullCommand = fullCommand
       }
       nextProcesses.push({
         pid: proc.pid,
         ppid: proc.ppid,
         username: proc.username,
         cpu: cpu,
+        starttime: proc.starttime,
         rssKB: proc.rssKB,
         pssKB: proc.pssKB,
         memoryKB: proc.memoryKB,
@@ -1923,8 +2062,7 @@ Ui.Panel {
     if (!opened || !hasIntelGpu()) return
     if (intelGpuTopState === "ok") return
     if (intelGpuSetupCheckProc.running) return
-    intelGpuSetupCheckProc.command = ["/usr/bin/test", "-x", "/usr/bin/intel_gpu_top"]
-    intelGpuSetupCheckProc.running = true
+    runBounded(intelGpuSetupCheckProc, "intelGpuSetupCheckProc", 1, 32, ["/usr/bin/test", "-x", "/usr/bin/intel_gpu_top"])
   }
 
   function parseIntelGpuSetupCheck(exitCode) {
@@ -1971,7 +2109,7 @@ Ui.Panel {
     var sampleMs = Math.min(1000, Math.max(500, Math.round(pollInterval * 0.5)))
     lastIntelGpuTopAt = now
     intelGpuTopBdf = selectedGpuBdf
-    runTimedCommand(intelGpuTopProc, intelGpuTopTimeoutSec, [
+    runBounded(intelGpuTopProc, "intelGpuTopProc", intelGpuTopTimeoutSec, capIntelGpu, [
       "/usr/bin/intel_gpu_top",
       "-s", String(sampleMs),
       "-n", "1",
@@ -1987,40 +2125,32 @@ Ui.Panel {
     refreshGpuHwmonBatch()
     var wantFdInfo = gpuNeedsFdInfo()
       && (expandedModule === "gpu" || barShows("gpu") || gpuFdInfoPollTick % 2 === 0)
-    if (wantFdInfo && !gpuFdInfoProc.running) {
+    if (wantFdInfo && !gpuFdInfoProc.running && isSafeUsername(currentUser)) {
       gpuFdInfoPollTick += 1
-      runTimedCommand(gpuFdInfoProc, gpuFdInfoTimeoutSec, ["bash", "-c",
+      runBoundedShell(gpuFdInfoProc, "gpuFdInfoProc", gpuFdInfoTimeoutSec, capGpuFdInfo,
         "for dev in /sys/bus/pci/devices/*; do "
         + "  [ -f \"$dev/gpu_busy_percent\" ] || continue; "
-        + "  val=$(cat \"$dev/gpu_busy_percent\" 2>/dev/null) || continue; "
-        + "  printf '__BUSY__\\t%s\\t%s\\n' \"$(basename \"$dev\")\" \"$val\"; "
+        + "  val=$(/usr/bin/cat \"$dev/gpu_busy_percent\" 2>/dev/null) || continue; "
+        + "  /usr/bin/printf '__BUSY__\\t%s\\t%s\\n' \"$(/usr/bin/basename \"$dev\")\" \"$val\"; "
         + "done; "
-        + "find /proc -maxdepth 3 -user " + currentUser + " -path '/proc/[0-9]*/fdinfo/*' -type f "
-        + "-exec grep -s -H -E '^(drm-client-id:|drm-pdev:|drm-resident-system|drm-engine-)' {} + 2>/dev/null; "
-        + "printf '__GPU__\\t%s\\n' \"$(date +%s%3N)\""])
+        + "/usr/bin/find /proc -maxdepth 3 -user " + currentUser + " -path '/proc/[0-9]*/fdinfo/*' -type f "
+        + "-exec /usr/bin/grep -s -H -E '^(drm-client-id:|drm-pdev:|drm-resident-system|drm-engine-)' {} + 2>/dev/null; "
+        + "/usr/bin/printf '__GPU__\\t%s\\n' \"$(/usr/bin/date +%s%3N)\"")
     }
     if (String(selected.vendor) === "NVIDIA") {
-      if (!nvidiaProc.running) {
-        runTimedCommand(nvidiaProc, 6, ["nvidia-smi", "--query-gpu=pci.bus_id,utilization.gpu,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])
-      }
-      if (!nvidiaProcessProc.running) {
-        runTimedCommand(nvidiaProcessProc, 6, ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
-      }
+      runBounded(nvidiaProc, "nvidiaProc", 6, capSmall, ["/usr/bin/nvidia-smi", "--query-gpu=pci.bus_id,utilization.gpu,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])
+      runBounded(nvidiaProcessProc, "nvidiaProcessProc", 6, capProcfs, ["/usr/bin/nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
       return
     }
-    if (String(selected.vendor) === "AMD" && !gpuSensorFindProc.running) {
-      gpuSensorFindProc.command = ["find", "/sys/bus/pci/devices/" + selectedGpuBdf + "/hwmon", "-type", "f", "-name", "temp*_input", "-print", "-quit"]
-      gpuSensorFindProc.running = true
-    }
-    if (String(selected.vendor) === "AMD") {
-      if (!gpuVramUsedProc.running) {
-        gpuVramUsedProc.command = ["cat", "/sys/bus/pci/devices/" + selectedGpuBdf + "/mem_info_vram_used"]
-        gpuVramUsedProc.running = true
-      }
-      if (!gpuVramTotalProc.running) {
-        gpuVramTotalProc.command = ["cat", "/sys/bus/pci/devices/" + selectedGpuBdf + "/mem_info_vram_total"]
-        gpuVramTotalProc.running = true
-      }
+    if (String(selected.vendor) === "AMD" && isFixedPciBdf(selectedGpuBdf)) {
+      runBounded(gpuSensorFindProc, "gpuSensorFindProc", 2, capSmall, [
+        "/usr/bin/find", "/sys/bus/pci/devices/" + selectedGpuBdf + "/hwmon",
+        "-maxdepth", "3", "-type", "f", "-name", "temp*_input", "-print", "-quit"
+      ])
+      var usedPath = gpuSysfsFile(selectedGpuBdf, "mem_info_vram_used")
+      var totalPath = gpuSysfsFile(selectedGpuBdf, "mem_info_vram_total")
+      if (usedPath) runBounded(gpuVramUsedProc, "gpuVramUsedProc", 1, 64, ["/usr/bin/cat", usedPath])
+      if (totalPath) runBounded(gpuVramTotalProc, "gpuVramTotalProc", 1, 64, ["/usr/bin/cat", totalPath])
     }
   }
 
@@ -2593,21 +2723,29 @@ Ui.Panel {
 
   function requestProcessAction(process, forceKill) {
     if (!processCanBeManaged(process)) return
+    if (!/^[0-9]+$/.test(String(process.starttime || ""))) return
     pendingProcess = process
     pendingForceKill = forceKill
+    pendingStarttime = String(process.starttime)
     confirmDialog.opened = true
   }
 
   function applyProcessAction() {
     var pid = Number(pendingProcess && pendingProcess.pid)
-    if (!isFinite(pid) || pid <= 1 || actionProc.running) {
+    var starttime = String(pendingStarttime || "")
+    if (!isFinite(pid) || pid <= 1 || !/^[0-9]+$/.test(starttime) || actionProc.running) {
       confirmDialog.opened = false
       return
     }
-    actionProc.command = ["kill", pendingForceKill ? "-KILL" : "-TERM", String(pid)]
-    actionProc.running = true
+    var sig = pendingForceKill ? "-KILL" : "-TERM"
+    runBoundedShell(actionProc, "actionProc", 2, 256,
+      "pid=" + pid + "; want=" + starttime + "; sig=" + sig + "; "
+      + "raw=$(/usr/bin/head -c 4096 /proc/${pid}/stat) || exit 1; "
+      + "start=$(printf '%s\\n' \"$raw\" | /usr/bin/awk '{ if (match($0, /\\) /)) { rest=substr($0, RSTART+2); split(rest, a, \" \"); print a[20]; } }'); "
+      + "[ \"$start\" = \"$want\" ] || exit 2; "
+      + "exec /usr/bin/kill \"$sig\" \"$pid\"")
     actionMessage = (pendingForceKill ? "Force-killing " : "Terminating ")
-      + String(pendingProcess.command || "process") + " (" + pid + ")…"
+      + clipPlain(pendingProcess && pendingProcess.command || "process", 128) + " (" + pid + ")…"
     confirmDialog.opened = false
   }
 
@@ -2649,6 +2787,7 @@ Ui.Panel {
     barSyncPending = true
     refreshNow()
   }
+  Component.onDestruction: root.stopAllMonitorProcs()
 
   Timer {
     interval: root.pollInterval
@@ -2698,11 +2837,31 @@ Ui.Panel {
     }
   }
 
+  Timer {
+    interval: 250
+    running: true
+    repeat: true
+    onTriggered: root.reapOverdueProcs()
+  }
+
+  function collectorText(text, data, maxBytes, kind) {
+    var bytes = data && data.length !== undefined ? data.length : (typeof text === "string" ? text.length : 0)
+    var accepted = takeBoundedStdout(text, bytes, maxBytes)
+    if (accepted === null) {
+      warnParseFailure(kind, "truncated")
+      return null
+    }
+    return accepted
+  }
+
   Process {
     id: memInfoProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.parseMemory(text)
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "memory")
+        if (accepted !== null) root.parseMemory(accepted)
+      }
     }
   }
 
@@ -2710,7 +2869,10 @@ Ui.Panel {
     id: cpuProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.parseCpu(text)
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "cpu")
+        if (accepted !== null) root.parseCpu(accepted)
+      }
     }
   }
 
@@ -2718,7 +2880,10 @@ Ui.Panel {
     id: processProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.parseProcesses(text)
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcessList, "processes")
+        if (accepted !== null) root.parseProcesses(accepted)
+      }
     }
   }
 
@@ -2726,79 +2891,172 @@ Ui.Panel {
     id: uptimeProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.parseUptime(text)
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSmall, "uptime")
+        if (accepted !== null) root.parseUptime(accepted)
+      }
     }
   }
 
   Process {
     id: cpuInfoProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseCpuInfo(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "cpuinfo")
+        if (accepted !== null) root.parseCpuInfo(accepted)
+      }
+    }
   }
 
   Process {
     id: cpuTemperatureProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseCpuTemperature(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSensors, "sensors")
+        if (accepted !== null) root.parseCpuTemperature(accepted)
+      }
+    }
   }
 
   Process {
     id: cpuTopologyProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseCpuTopology(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSmall, "topology")
+        if (accepted !== null) root.parseCpuTopology(accepted)
+      }
+    }
   }
 
   Process {
     id: networkProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseNetwork(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "netdev")
+        if (accepted !== null) root.parseNetwork(accepted)
+      }
+    }
   }
 
   Process {
     id: networkInfoProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseNetworkInfo(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSensors, "ip")
+        if (accepted !== null) root.parseNetworkInfo(accepted)
+      }
+    }
   }
 
   Process {
     id: networkProcessProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseNetworkProcesses(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capNetworkSs, "ss")
+        if (accepted !== null) root.parseNetworkProcesses(accepted)
+      }
+    }
   }
 
   Process {
     id: diskProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseDisk(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "disk")
+        if (accepted !== null) root.parseDisk(accepted)
+      }
+    }
   }
 
   Process {
     id: mountProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseMounts(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "mounts")
+        if (accepted !== null) root.parseMounts(accepted)
+      }
+    }
   }
 
   Process {
     id: pressureProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parsePressure(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSmall, "pressure")
+        if (accepted !== null) root.parsePressure(accepted)
+      }
+    }
   }
 
   Process {
     id: gpuDiscoveryProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseGpuDiscovery(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capPci, "lspci")
+        if (accepted !== null) root.parseGpuDiscovery(accepted)
+      }
+    }
   }
 
   Process {
     id: nvidiaProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseNvidia(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSmall, "nvidia-smi")
+        if (accepted !== null) root.parseNvidia(accepted)
+      }
+    }
   }
 
   Process {
     id: nvidiaProcessProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseNvidiaProcesses(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "nvidia-apps")
+        if (accepted !== null) root.parseNvidiaProcesses(accepted)
+      }
+    }
   }
 
   Process {
     id: gpuFdInfoProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseGpuFdInfo(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capGpuFdInfo, "gpu-fdinfo")
+        if (accepted !== null) root.parseGpuFdInfo(accepted)
+      }
+    }
   }
 
   Process {
     id: intelGpuTopProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseIntelGpuTop(text) }
-    stderr: StdioCollector { waitForEnd: true; onStreamFinished: root.parseIntelGpuTopError(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capIntelGpu, "intel_gpu_top")
+        if (accepted !== null) root.parseIntelGpuTop(accepted)
+      }
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSmall, "intel_gpu_top-err")
+        if (accepted !== null) root.parseIntelGpuTopError(accepted)
+      }
+    }
   }
 
   Process {
@@ -2811,17 +3069,24 @@ Ui.Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var path = String(text || "").trim()
-        if (!path || gpuTemperatureProc.running) return
-        gpuTemperatureProc.command = ["cat", path]
-        gpuTemperatureProc.running = true
+        var accepted = root.collectorText(text, data, root.capSmall, "gpu-hwmon-find")
+        if (accepted === null) return
+        var path = String(accepted).trim().split("\n")[0]
+        if (!root.isSafeGpuHwmonTempPath(path, root.selectedGpuBdf)) return
+        root.runBounded(gpuTemperatureProc, "gpuTemperatureProc", 1, 64, ["/usr/bin/cat", path])
       }
     }
   }
 
   Process {
     id: gpuHwmonBatchProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseGpuHwmonBatch(text) }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capSmall, "gpu-hwmon")
+        if (accepted !== null) root.parseGpuHwmonBatch(accepted)
+      }
+    }
   }
 
   Process {
@@ -2829,7 +3094,9 @@ Ui.Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var milliCelsius = root.metricOrUnknown(text)
+        var accepted = root.collectorText(text, data, 64, "gpu-temp")
+        if (accepted === null) return
+        var milliCelsius = root.metricOrUnknown(accepted)
         if (milliCelsius >= 0) root.updateGpuMetric(root.selectedGpuBdf, { temperature: milliCelsius / 1000 })
       }
     }
@@ -2839,7 +3106,10 @@ Ui.Panel {
     id: gpuVramUsedProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.updateGpuMetric(root.selectedGpuBdf, { vramUsedBytes: root.metricOrUnknown(text) })
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, 64, "gpu-vram-used")
+        if (accepted !== null) root.updateGpuMetric(root.selectedGpuBdf, { vramUsedBytes: root.metricOrUnknown(accepted) })
+      }
     }
   }
 
@@ -2847,7 +3117,10 @@ Ui.Panel {
     id: gpuVramTotalProc
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.updateGpuMetric(root.selectedGpuBdf, { vramTotalBytes: root.metricOrUnknown(text) })
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, 64, "gpu-vram-total")
+        if (accepted !== null) root.updateGpuMetric(root.selectedGpuBdf, { vramTotalBytes: root.metricOrUnknown(accepted) })
+      }
     }
   }
 
@@ -2856,12 +3129,16 @@ Ui.Panel {
     stderr: StdioCollector { id: actionError; waitForEnd: true }
     onExited: function(exitCode) {
       var process = root.pendingProcess
+      var name = root.clipPlain(process && process.command || "process", 128)
       if (exitCode === 0)
-        root.actionMessage = (root.pendingForceKill ? "Force-killed " : "Terminated ") + String(process && process.command || "process")
+        root.actionMessage = (root.pendingForceKill ? "Force-killed " : "Terminated ") + name
+      else if (exitCode === 2)
+        root.actionMessage = "Process identity changed; not signalling a reused PID"
       else
-        root.actionMessage = "Could not manage process: " + String(actionError.text || "permission denied")
+        root.actionMessage = "Could not manage process: " + root.clipPlain(actionError.text || "permission denied", 160)
       root.pendingProcess = null
       root.pendingForceKill = false
+      root.pendingStarttime = ""
       afterActionRefresh.restart()
     }
   }

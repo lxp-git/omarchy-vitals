@@ -676,6 +676,7 @@ ColumnLayout {
 
                     Text {
                       text: gpuProcessTile.modelData.name
+                      textFormat: Text.PlainText
                       color: root.barForeground
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
