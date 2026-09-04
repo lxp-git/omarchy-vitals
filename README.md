@@ -87,9 +87,9 @@ Disabling or removing this plugin restores the original `vitals` widget to the s
 
 - [Omarchy](https://omarchy.org/) with Quickshell
 - Standard Linux procfs/sysfs (`/proc`, `/sys`)
-- Optional: `nvidia-smi` or `intel_gpu_top` for GPU process details
+- Optional: `nvidia-smi` or `/usr/bin/intel_gpu_top` (`intel-gpu-tools`) for GPU details
 
-No extra packages, D-Bus services, or privileged helpers are required for the default CPU, memory, network, disk, and process views. Intel GPU helper install/capability buttons (inherited from upstream) only run `pkexec` if you click them.
+No extra packages, D-Bus services, or privileged helpers. Optional Intel GPU usage reads the distro binary `/usr/bin/intel_gpu_top` only. This plugin does not install packages or change file capabilities.
 
 ## License
 

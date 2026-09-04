@@ -65,7 +65,6 @@ Ui.Panel {
   property string selectedGpuBdf: ""
   property string intelGpuTopBdf: ""
   property string intelGpuTopState: "" // missing, denied, ok
-  property bool intelGpuSetupPending: false
   property var gpuMetricsByBdf: ({})
   property var processGpuMetricsByPid: ({})
   property var previousProcessCpu: ({})
@@ -907,6 +906,10 @@ Ui.Panel {
 
   function normalizeBdf(bdf) {
     return GpuLogic.normalizeBdf(bdf)
+  }
+
+  function isFixedPciBdf(bdf) {
+    return /^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]$/.test(String(bdf || ""))
   }
 
   function gpuBdfList() {
@@ -1919,73 +1922,17 @@ Ui.Panel {
   function maybeSetupIntelGpu() {
     if (!opened || !hasIntelGpu()) return
     if (intelGpuTopState === "ok") return
-    if (intelGpuSetupPending || intelGpuSetupCheckProc.running || intelGpuSetupProc.running) return
-    intelGpuSetupCheckProc.command = ["bash", "-c",
-      "path=$(command -v intel_gpu_top 2>/dev/null) || true; "
-      + "if [ -z \"$path\" ]; then printf '__INTEL_SETUP__\\tmissing\\n'; exit 0; fi; "
-      + "if getcap \"$path\" 2>/dev/null | grep -q cap_perfmon; then printf '__INTEL_SETUP__\\tready\\n'; exit 0; fi; "
-      + "printf '__INTEL_SETUP__\\tneeds_cap\\n'"]
+    if (intelGpuSetupCheckProc.running) return
+    intelGpuSetupCheckProc.command = ["/usr/bin/test", "-x", "/usr/bin/intel_gpu_top"]
     intelGpuSetupCheckProc.running = true
   }
 
-  function parseIntelGpuSetupCheck(raw) {
-    var line = String(raw || "").trim().split("\n")[0]
-    if (line.indexOf("__INTEL_SETUP__\tmissing") === 0) {
-      intelGpuTopState = "missing"
-      startIntelGpuInstall()
-      return
-    }
-    if (line.indexOf("__INTEL_SETUP__\tneeds_cap") === 0) {
-      intelGpuTopState = "denied"
-      startIntelGpuSetcap()
-      return
-    }
-    if (line.indexOf("__INTEL_SETUP__\tready") === 0) {
-      intelGpuTopState = "ok"
-      intelGpuSetupPending = false
-      if (actionMessage.indexOf("Intel GPU") >= 0 || actionMessage.indexOf("intel-gpu-tools") >= 0)
-        actionMessage = ""
-      refreshSelectedGpuMetrics()
-    }
-  }
-
-  function startIntelGpuInstall() {
-    if (intelGpuSetupProc.running) return
-    intelGpuSetupPending = true
-    actionMessage = "Install intel-gpu-tools for Intel GPU monitoring…"
-    intelGpuSetupProc.command = ["bash", "-c",
-      "if command -v pacman >/dev/null 2>&1; then "
-      + "  exec pkexec pacman -S --needed --noconfirm intel-gpu-tools; "
-      + "elif command -v apt-get >/dev/null 2>&1; then "
-      + "  exec pkexec apt-get install -y intel-gpu-tools; "
-      + "elif command -v dnf >/dev/null 2>&1; then "
-      + "  exec pkexec dnf install -y intel-gpu-tools; "
-      + "else exit 127; fi"]
-    intelGpuSetupProc.running = true
-  }
-
-  function startIntelGpuSetcap() {
-    if (intelGpuSetupProc.running) return
-    intelGpuSetupPending = true
-    actionMessage = "Setting up Intel GPU monitoring…"
-    intelGpuSetupProc.command = ["bash", "-c",
-      "path=$(command -v intel_gpu_top) || exit 1; exec pkexec setcap cap_perfmon=ep \"$path\""]
-    intelGpuSetupProc.running = true
-  }
-
-  function finishIntelGpuSetup(exitCode) {
-    intelGpuSetupPending = false
+  function parseIntelGpuSetupCheck(exitCode) {
     if (exitCode === 0) {
-      actionMessage = "Intel GPU monitoring ready"
-      intelGpuSetupMessageTimer.restart()
-      maybeSetupIntelGpu()
-      afterActionRefresh.restart()
+      if (intelGpuTopState === "missing") intelGpuTopState = ""
       return
     }
-    if (exitCode === 127)
-      actionMessage = "Install intel-gpu-tools manually for Intel GPU usage"
-    else
-      actionMessage = "Intel GPU setup cancelled or failed — reopen the dashboard to retry"
+    intelGpuTopState = "missing"
   }
 
   function gpuNeedsFdInfo() {
@@ -2016,21 +1963,21 @@ Ui.Panel {
     if (!opened || !selectedGpuBdf || !availableGpus.length) return
     var selected = availableGpus[selectedGpuIndex]
     if (!selected || String(selected.vendor) !== "Intel" || intelGpuTopProc.running) return
+    if (intelGpuTopState === "missing") return
+    if (!isFixedPciBdf(selectedGpuBdf)) return
     var now = Date.now()
     var gpuPollGap = opened ? pollInterval : backgroundPollInterval
     if (now - lastIntelGpuTopAt < gpuPollGap * 0.85) return
     var sampleMs = Math.min(1000, Math.max(500, Math.round(pollInterval * 0.5)))
     lastIntelGpuTopAt = now
     intelGpuTopBdf = selectedGpuBdf
-    runTimedCommand(intelGpuTopProc, intelGpuTopTimeoutSec, ["bash", "-c",
-      "if ! command -v intel_gpu_top >/dev/null 2>&1; then "
-      + "  printf '__INTEL_ERR__\\tmissing\\n'; exit 0; "
-      + "fi; "
-      + "out=$(intel_gpu_top -s " + sampleMs + " -n 1 -J -d pci:slot=" + selectedGpuBdf + " 2>&1) || true; "
-      + "if [ -z \"$out\" ] || echo \"$out\" | grep -qi 'permission denied\\|failed to initialize pmu'; then "
-      + "  printf '__INTEL_ERR__\\tdenied\\n'; exit 0; "
-      + "fi; "
-      + "printf '%s' \"$out\""])
+    runTimedCommand(intelGpuTopProc, intelGpuTopTimeoutSec, [
+      "/usr/bin/intel_gpu_top",
+      "-s", String(sampleMs),
+      "-n", "1",
+      "-J",
+      "-d", "pci:slot=" + selectedGpuBdf
+    ])
   }
 
   function refreshSelectedGpuMetrics() {
@@ -2086,19 +2033,16 @@ Ui.Panel {
     updateSelectedGpuMetrics()
   }
 
+  function parseIntelGpuTopError(raw) {
+    var err = String(raw || "").toLowerCase()
+    if (err.indexOf("permission denied") >= 0 || err.indexOf("failed to initialize pmu") >= 0)
+      intelGpuTopState = "denied"
+  }
+
   function parseIntelGpuTop(raw) {
     var text = String(raw || "").trim()
     var bdf = normalizeBdf(intelGpuTopBdf)
-    if (text.indexOf("__INTEL_ERR__\tmissing") === 0) {
-      intelGpuTopState = "missing"
-      maybeSetupIntelGpu()
-      return
-    }
-    if (text.indexOf("__INTEL_ERR__\tdenied") === 0) {
-      intelGpuTopState = "denied"
-      maybeSetupIntelGpu()
-      return
-    }
+    if (intelGpuTopState === "denied") return
     if (!text || !bdf) return
     try {
       var sample = GpuLogic.parseIntelGpuTopSample(text)
@@ -2365,12 +2309,10 @@ Ui.Panel {
   }
 
   function gpuIntelSetupHint() {
-    if (intelGpuSetupPending)
-      return "Approve the system prompt to finish Intel GPU setup."
     if (intelGpuTopState === "missing")
-      return "intel-gpu-tools will be installed on first open (requires approval)."
+      return "Install intel-gpu-tools to enable Intel GPU usage. This plugin does not install packages."
     if (intelGpuTopState === "denied")
-      return "PMU access is granted once via setcap and persists across reboot."
+      return "Intel GPU usage needs CAP_PERFMON on /usr/bin/intel_gpu_top. This plugin does not change capabilities."
     return ""
   }
 
@@ -2709,16 +2651,6 @@ Ui.Panel {
   }
 
   Timer {
-    id: intelGpuSetupMessageTimer
-    interval: 4000
-    repeat: false
-    onTriggered: {
-      if (root.actionMessage === "Intel GPU monitoring ready")
-        root.actionMessage = ""
-    }
-  }
-
-  Timer {
     interval: root.pollInterval
     running: !root.opened
     repeat: true
@@ -2866,16 +2798,12 @@ Ui.Panel {
   Process {
     id: intelGpuTopProc
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseIntelGpuTop(text) }
+    stderr: StdioCollector { waitForEnd: true; onStreamFinished: root.parseIntelGpuTopError(text) }
   }
 
   Process {
     id: intelGpuSetupCheckProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parseIntelGpuSetupCheck(text) }
-  }
-
-  Process {
-    id: intelGpuSetupProc
-    onExited: function(exitCode) { root.finishIntelGpuSetup(exitCode) }
+    onExited: function(exitCode) { root.parseIntelGpuSetupCheck(exitCode) }
   }
 
   Process {
