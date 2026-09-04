@@ -2,23 +2,17 @@
 
 Omarchy bar system monitor. Pin CPU, memory, network, and more side by side, then click the bar to open the dashboard.
 
-Based on [niraletter/vitals](https://github.com/niraletter/vitals).
+Based on [niraletter/vitals](https://github.com/niraletter/vitals). This plugin is a drop-in replacement for the original `vitals` bar slot (`clonedFrom`). Enabling it swaps that slot and keeps the existing position and settings. It does not overwrite files under `/usr/share/omarchy` or the original plugin checkout. Removing it puts the original widget back.
 
 ![preview](preview.png)
 
 ## Install
 
-If you already use the original `vitals` plugin, remove it first so the bar slot is free:
-
-```bash
-omarchy plugin remove vitals --yes
-```
-
-Then:
-
 ```bash
 omarchy plugin add https://github.com/lxp-git/omarchy-vitals.git --enable
 ```
+
+You do not need to remove `vitals` yourself if it is already on the bar.
 
 Restart the shell if the bar does not pick it up:
 
@@ -86,6 +80,16 @@ omarchy plugin disable lxp.vitals
 omarchy plugin enable lxp.vitals
 omarchy plugin remove lxp.vitals --yes
 ```
+
+Disabling or removing this plugin restores the original `vitals` widget to the same bar slot when that plugin is still installed.
+
+## Dependencies
+
+- [Omarchy](https://omarchy.org/) with Quickshell
+- Standard Linux procfs/sysfs (`/proc`, `/sys`)
+- Optional: `nvidia-smi` or `intel_gpu_top` for GPU process details
+
+No extra packages, D-Bus services, or privileged helpers are required for the default CPU, memory, network, disk, and process views. Intel GPU helper install/capability buttons (inherited from upstream) only run `pkexec` if you click them.
 
 ## License
 
