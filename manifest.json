@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lxp.vitals",
   "name": "Vitals",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "author": "lxp",
   "license": "MIT",
   "description": "Omarchy system monitor with several metrics pinned to the bar",

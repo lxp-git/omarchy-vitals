@@ -89,7 +89,7 @@ Disabling or removing this plugin restores the original `vitals` widget to the s
 - Standard Linux procfs/sysfs (`/proc`, `/sys`)
 - Optional: `/usr/bin/nvidia-smi` or `/usr/bin/intel_gpu_top` (`intel-gpu-tools`) for GPU details
 
-No extra packages, D-Bus services, or privileged helpers. Optional Intel GPU usage reads `/usr/bin/intel_gpu_top` only. This plugin does not install packages or change file capabilities. External tools are invoked from `/usr/bin` with timeouts and output caps.
+No extra packages, D-Bus services, or privileged helpers. Optional Intel GPU usage reads `/usr/bin/intel_gpu_top` only. This plugin does not install packages or change file capabilities. External tools run from `/usr/bin` in a cleared environment and a dedicated process group, with timeouts, output caps, and TERM then KILL teardown.
 
 ## License
 

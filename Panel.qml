@@ -129,6 +129,12 @@ Ui.Panel {
   property string pendingStarttime: ""
   property string actionMessage: ""
   property var procDeadlineAt: ({})
+  property var procStopAt: ({})
+  readonly property var clearedProcEnv: ({
+    PATH: "/usr/bin:/bin",
+    LANG: "C.UTF-8",
+    LC_ALL: "C.UTF-8"
+  })
   readonly property int capProcfs: 65536
   readonly property int capSensors: 262144
   readonly property int capProcessList: 524288
@@ -153,6 +159,8 @@ Ui.Panel {
     "/usr/bin/test": true,
     "/usr/bin/kill": true,
     "/usr/bin/intel_gpu_top": true,
+    "/usr/bin/env": true,
+    "/usr/bin/setsid": true,
     "/usr/bin/false": true
   })
   property string processCountLabel: "PROCESSES (0/0)"
@@ -244,6 +252,37 @@ Ui.Panel {
     return "'" + String(value).replace(/'/g, "'\\''") + "'"
   }
 
+  function supervisorCommand(pipeline) {
+    var body = [
+      "set -o pipefail",
+      "pgid=\"\"",
+      "cleanup() {",
+      "  trap - TERM INT",
+      "  if [ -n \"$pgid\" ]; then",
+      "    /usr/bin/kill -s TERM -- \"-$pgid\" 2>/dev/null || true",
+      "    /usr/bin/sleep 0.2",
+      "    /usr/bin/kill -s KILL -- \"-$pgid\" 2>/dev/null || true",
+      "  fi",
+      "  /usr/bin/wait 2>/dev/null || true",
+      "  exit 143",
+      "}",
+      "trap cleanup TERM INT",
+      "/usr/bin/setsid /usr/bin/bash --noprofile --norc -c " + shellQuote(pipeline) + " &",
+      "pgid=$!",
+      "wait \"$pgid\"",
+      "status=$?",
+      "trap - TERM INT",
+      "exit $status"
+    ].join("\n")
+    return [
+      "/usr/bin/env", "-i",
+      "PATH=/usr/bin:/bin",
+      "LANG=C.UTF-8",
+      "LC_ALL=C.UTF-8",
+      "/usr/bin/bash", "--noprofile", "--norc", "-c", body
+    ]
+  }
+
   function boundedArgvCommand(timeoutSec, maxBytes, argv) {
     if (!argv || !argv.length || !allowedBins[argv[0]]) {
       warnParseFailure("command", argv && argv[0])
@@ -253,17 +292,23 @@ Ui.Panel {
     for (var i = 0; i < argv.length; i++) quoted.push(shellQuote(argv[i]))
     var sec = Math.max(1, Math.min(20, Number(timeoutSec) || 2))
     var cap = Math.max(2, Number(maxBytes) || 4096) + 1
-    return ["/usr/bin/bash", "-c",
+    return supervisorCommand(
       "set -o pipefail; /usr/bin/timeout --kill-after=1s " + sec + "s " + quoted.join(" ")
-      + " | /usr/bin/head -c " + cap]
+      + " | /usr/bin/head -c " + cap)
   }
 
   function boundedShellCommand(timeoutSec, maxBytes, inner) {
     var sec = Math.max(1, Math.min(20, Number(timeoutSec) || 2))
     var cap = Math.max(2, Number(maxBytes) || 4096) + 1
-    return ["/usr/bin/bash", "-c",
-      "set -o pipefail; /usr/bin/timeout --kill-after=1s " + sec + "s /usr/bin/bash -c "
-      + shellQuote(inner) + " | /usr/bin/head -c " + cap]
+    return supervisorCommand(
+      "set -o pipefail; /usr/bin/timeout --kill-after=1s " + sec + "s /usr/bin/bash --noprofile --norc -c "
+      + shellQuote(inner) + " | /usr/bin/head -c " + cap)
+  }
+
+  function applyClearedEnv(proc) {
+    if (!proc) return
+    proc.clearEnvironment = true
+    proc.environment = clearedProcEnv
   }
 
   function setProcDeadline(name, timeoutSec) {
@@ -274,6 +319,7 @@ Ui.Panel {
 
   function runBounded(proc, name, timeoutSec, maxBytes, argv) {
     if (!proc || proc.running) return false
+    applyClearedEnv(proc)
     proc.command = boundedArgvCommand(timeoutSec, maxBytes, argv)
     setProcDeadline(name, timeoutSec)
     proc.running = true
@@ -282,14 +328,21 @@ Ui.Panel {
 
   function runBoundedShell(proc, name, timeoutSec, maxBytes, inner) {
     if (!proc || proc.running) return false
+    applyClearedEnv(proc)
     proc.command = boundedShellCommand(timeoutSec, maxBytes, inner)
     setProcDeadline(name, timeoutSec)
     proc.running = true
     return true
   }
 
-  function stopProcTree(proc) {
-    if (proc && proc.running) proc.signal(15)
+  function stopProcTree(proc, name) {
+    if (!proc || !proc.running) return
+    proc.signal(15)
+    if (name) {
+      var next = Object.assign({}, procStopAt)
+      next[name] = Date.now()
+      procStopAt = next
+    }
   }
 
   function namedMonitorProcs() {
@@ -326,15 +379,21 @@ Ui.Panel {
     var now = Date.now()
     var named = namedMonitorProcs()
     for (var i = 0; i < named.length; i++) {
+      var name = named[i][0]
       var proc = named[i][1]
-      var deadline = procDeadlineAt[named[i][0]]
-      if (proc && proc.running && deadline && now >= deadline) stopProcTree(proc)
+      if (!proc || !proc.running) continue
+      if (procStopAt[name] && now - procStopAt[name] >= 250) {
+        proc.signal(9)
+        continue
+      }
+      var deadline = procDeadlineAt[name]
+      if (deadline && now >= deadline) stopProcTree(proc, name)
     }
   }
 
   function stopAllMonitorProcs() {
     var named = namedMonitorProcs()
-    for (var i = 0; i < named.length; i++) stopProcTree(named[i][1])
+    for (var i = 0; i < named.length; i++) stopProcTree(named[i][1], named[i][0])
   }
 
   function isSafeUsername(name) {
