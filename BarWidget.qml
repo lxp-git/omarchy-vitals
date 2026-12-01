@@ -52,8 +52,19 @@ BarWidget {
   readonly property real openPanelIndicatorWidth: metricsWidth
 
   readonly property var barMetricList: panelLoader.item ? panelLoader.item.barMetrics : []
-  readonly property real slotGap: Style.spaceReal(root.vertical ? 2 : 8)
-  readonly property real metricsWidth: {
+  // Icon-to-value gap is kept well under the gap between metrics, so each
+  // icon reads as belonging to its own value.
+  readonly property real iconGap: Style.spaceReal(4)
+  readonly property real slotGap: Style.spaceReal(root.vertical ? 2 : 12)
+  // Each metric gets its own slot, wide enough for a typical value, with its
+  // icon pinned at the slot's left and the value right after it. A value
+  // gaining or losing a digit then only moves its own right edge: icons and
+  // the widget stay put. (Centering all metrics as one block shifted every
+  // one of them by half a digit whenever any value changed length.) Values
+  // wider than their slot (a 100% reading) grow the widget.
+  readonly property real metricsWidth: Math.max(reservedWidth, Math.ceil(metricsGrid.implicitWidth))
+  // reservedWidth only holds the width before the slots exist.
+  readonly property real reservedWidth: {
     void fontMetrics.font.family
     void fontMetrics.font.pixelSize
     var metrics = barMetricList
@@ -79,17 +90,21 @@ BarWidget {
     font.pixelSize: Style.font.body
   }
 
-  function slotSample(metric) {
-    var icon = panelLoader.item ? panelLoader.item.barIcon(metric) : ""
-    if (metric === "network") return icon + " ↓1023M ↑1023M"
-    if (metric === "disk") return icon + " R1023M W1023M"
-    return icon + " 100%"
+  function valueSample(metric) {
+    if (metric === "network") return "↓1023M ↑1023M"
+    if (metric === "disk") return "R1023M W1023M"
+    return "99%"
+  }
+
+  function textWidth(text) {
+    var w = fontMetrics.advanceWidth(text)
+    if (!(w > 0)) w = text.length * Math.max(1, fontMetrics.averageCharacterWidth)
+    return w
   }
 
   function slotWidth(metric) {
-    var w = fontMetrics.advanceWidth(slotSample(metric))
-    if (!(w > 0)) w = slotSample(metric).length * Math.max(1, fontMetrics.averageCharacterWidth)
-    return Math.ceil(w)
+    var icon = panelLoader.item ? panelLoader.item.barIcon(metric) : ""
+    return Math.ceil(textWidth(icon) + iconGap + textWidth(valueSample(metric)))
   }
 
   onBarChanged: injectPanel()
@@ -143,26 +158,56 @@ BarWidget {
       Item {
         id: slot
         required property var modelData
-        width: root.slotWidth(modelData)
-        height: fontMetrics.height
-        implicitWidth: width
-        implicitHeight: height
-        clip: true
+        // Measured from rendered Text, the same way the row is laid out:
+        // FontMetrics advances run a pixel or two narrower than a Text's
+        // implicitWidth, which made every slot fall back to its live width.
+        implicitWidth: root.vertical ? slotRow.implicitWidth
+          : Math.ceil(slotIcon.implicitWidth + root.iconGap + Math.max(slotSample.implicitWidth, slotValue.implicitWidth))
+        implicitHeight: fontMetrics.height
 
         Text {
-          anchors.fill: parent
-          text: {
-            void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
-            if (!panelLoader.item) return ""
-            return panelLoader.item.barIcon(slot.modelData) + " " + panelLoader.item.barMetricValueFromSnapshot(slot.modelData)
-          }
-          color: root.bar ? root.bar.barForeground : Color.foreground
+          id: slotSample
+          visible: false
+          text: root.valueSample(slot.modelData)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           renderType: Text.NativeRendering
-          horizontalAlignment: Text.AlignLeft
-          verticalAlignment: Text.AlignVCenter
-          elide: Text.ElideNone
+        }
+
+        Row {
+          id: slotRow
+          anchors.left: root.vertical ? undefined : parent.left
+          anchors.horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
+          spacing: root.iconGap
+          height: fontMetrics.height
+
+          Text {
+            id: slotIcon
+            text: {
+              void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
+              return panelLoader.item ? panelLoader.item.barIcon(slot.modelData) : ""
+            }
+            height: parent.height
+            color: root.bar ? root.bar.barForeground : Color.foreground
+            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            font.pixelSize: Style.font.body
+            renderType: Text.NativeRendering
+            verticalAlignment: Text.AlignVCenter
+          }
+          Text {
+            id: slotValue
+            text: {
+              void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
+              return panelLoader.item ? panelLoader.item.barMetricValueFromSnapshot(slot.modelData) : ""
+            }
+            height: parent.height
+            color: root.bar ? root.bar.barForeground : Color.foreground
+            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            font.pixelSize: Style.font.body
+            renderType: Text.NativeRendering
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideNone
+          }
         }
       }
     }

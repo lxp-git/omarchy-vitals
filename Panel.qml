@@ -76,18 +76,12 @@ Ui.Panel {
   property double lastIntelGpuTopAt: 0
   property double lastSensorsAt: 0
   property double lastNetworkProcessAt: 0
-  property double lastMetricsUpdatedAt: 0
   property int dashboardPollTick: 0
   property int gpuFdInfoPollTick: 0
   property bool processCpuWarmupPending: false
   readonly property int processProcTimeoutSec: 12
   readonly property int gpuFdInfoTimeoutSec: 8
   readonly property int intelGpuTopTimeoutSec: 10
-  readonly property string lastMetricsUpdatedLabel: {
-    if (!lastMetricsUpdatedAt) return ""
-    var ageSec = Math.max(0, Math.round((Date.now() - lastMetricsUpdatedAt) / 1000))
-    return "Updated " + ageSec + "s ago"
-  }
   property bool cpuInfoLoaded: false
   property bool cpuTopologyLoaded: false
   property var previousNetwork: null
@@ -112,8 +106,22 @@ Ui.Panel {
   property string processFilter: "all" // all, user, system
   property string processSort: "memory" // name, cpu, memory, pid
   property string processMemoryMode: "rss" // rss, pss
+  // PSS is slow to read (the kernel walks each memory map), so it is
+  // collected in its own pass, at most every processPssRefreshMs, only in
+  // PSS mode, and cached by PID between passes.
+  property var processPssByPid: ({})
+  property double lastProcessPssAt: 0
+  readonly property int processPssRefreshMs: 10000
+  readonly property int processPssTimeoutSec: 20
   property bool processSortAscending: false
   property var filteredProcesses: []
+  property var processSlots: []
+  readonly property bool processGroupByName: setting("processGroupByName", false) === true
+  // "machine": process CPU as a share of the whole machine, matching the CPU
+  // tile. "core": share of one core, like top (a busy thread reads ~100%).
+  readonly property string processCpuScale: setting("processCpuScale", "machine") === "core" ? "core" : "machine"
+  property int processCoreCount: 1
+  property bool processRebuildPending: false
   property int processMetricsEpoch: 0
   property bool processListScrollLocked: false
   property real processScrollContentY: 0
@@ -125,8 +133,10 @@ Ui.Panel {
   property string processTreePid: ""
 
   property var pendingProcess: null
+  // [{ pid, starttime }] signalled by the pending action: one process, or
+  // every member of a group.
+  property var pendingTargets: []
   property bool pendingForceKill: false
-  property string pendingStarttime: ""
   property string actionMessage: ""
   property var procDeadlineAt: ({})
   property var procStopAt: ({})
@@ -169,26 +179,45 @@ Ui.Panel {
   // useful at different sizes. Values are persisted with the widget settings.
   readonly property int minimumModuleGridHeight: 54
   property int moduleGridHeight: {
-    var configured = Number(setting("moduleGridHeight", 300))
-    return isFinite(configured) ? Math.max(minimumModuleGridHeight, Math.min(560, Math.round(configured))) : 300
+    var configured = Number(setting("moduleGridHeight", defaultModuleGridHeight))
+    return isFinite(configured) ? Math.max(minimumModuleGridHeight, Math.min(560, Math.round(configured))) : defaultModuleGridHeight
   }
   property int processListHeight: {
     var configured = Number(setting("processListHeight", defaultProcessListHeight))
     return isFinite(configured) ? Math.max(120, Math.round(configured)) : defaultProcessListHeight
   }
-  readonly property int defaultModuleGridHeight: 300
-  readonly property int processRowStride: Style.space(38) + Style.spacing.xs
-  readonly property int defaultProcessListHeight: processRowStride * 5 - Style.spacing.xs
-  readonly property int processColumnCpuWidth: Style.space(50)
-  readonly property int processColumnMemWidth: Style.space(64)
-  readonly property int processColumnPidWidth: Style.space(44)
-  readonly property int processListScrollGutter: Style.space(14)
+  // Compact tiles by default (graph strip on top, text under it); the
+  // height saved from the roomy 300 px layout goes to the process list,
+  // so the panel keeps its size. Drag the divider for other densities.
+  readonly property int defaultModuleGridHeight: 240
+  readonly property int moduleGridHeightSavedForList: 60
+  // Process rows are one line of text, so they stay compact; the list keeps
+  // its earlier default height and shows more rows in it.
+  readonly property int processRowContentHeight: Style.space(28)
+  readonly property int processRowStride: processRowContentHeight + Style.spacing.xs
+  readonly property int defaultProcessListHeight: (Style.space(38) + Style.spacing.xs) * 5 - Style.spacing.xs + moduleGridHeightSavedForList
+  // Number columns are sized for the widest value they are expected to
+  // show (a fixed sample, never the live rows, so nothing shifts as values
+  // change) and separated by one gutter, so the space between columns reads
+  // as even. A rare wider value spills left into the gutter.
+  readonly property string processCpuSample: processCpuScale === "core"
+    ? (Math.max(1, processCoreCount) * 100).toFixed(1) + "%" : "100.0%"
+  readonly property int processColumnCpuWidth: Math.ceil(cpuColumnMetrics.advanceWidth) + 1
+  readonly property int processColumnMemWidth: Math.ceil(memColumnMetrics.advanceWidth) + 1
+  readonly property int processColumnGpuWidth: Math.ceil(gpuColumnMetrics.advanceWidth) + 1
+  readonly property int processFilterControlHeight: Style.space(16)
+  readonly property int processColumnPidWidth: Math.ceil(pidColumnMetrics.advanceWidth) + 1
+  readonly property int processColumnGap: Style.space(14)
+  // The gap as a left margin, on top of the row's own item spacing.
+  readonly property int processColumnGutter: Math.max(0, processColumnGap - Style.spacing.sm)
+  // Wide enough for the jump-to-top/bottom buttons, which sit at the ends
+  // of the scrollbar track instead of over the PID column.
+  readonly property int processListScrollGutter: Style.space(24)
   readonly property int processControlPadX: Style.spacing.controlPaddingX
   readonly property int processControlPadY: Style.spacing.inputPaddingY
   readonly property int processHeaderPadX: Style.spacing.xs
   readonly property int processHeaderPadY: Style.spacing.xxs
-  readonly property int processRowHeight: Style.space(38)
-  readonly property int processJumpInset: Style.space(1)
+  readonly property int processRowHeight: Style.space(32)
   readonly property string processTreeFontFamily: "Liberation Mono"
   readonly property bool processListHasScrolled: processListScrollLocked
   // Color.muted is often too dark on themed panels; lift it toward bar text.
@@ -224,10 +253,6 @@ Ui.Panel {
     : moduleDensity >= 1 ? 24 : 0
   readonly property bool moduleGraphUsesStrip: moduleGraphStripHeight > 0
   readonly property real usageUrgentThreshold: 90
-
-  function markMetricsUpdated() {
-    lastMetricsUpdatedAt = Date.now()
-  }
 
   function warnParseFailure(kind, detail) {
     console.warn("Vitals:", kind, detail || "")
@@ -350,6 +375,7 @@ Ui.Panel {
       ["memInfoProc", memInfoProc],
       ["cpuProc", cpuProc],
       ["processProc", processProc],
+      ["processPssProc", processPssProc],
       ["uptimeProc", uptimeProc],
       ["cpuInfoProc", cpuInfoProc],
       ["cpuTemperatureProc", cpuTemperatureProc],
@@ -539,7 +565,7 @@ Ui.Panel {
     if (moduleDensity >= 3) return Style.space(32)
     if (moduleDensity >= 2) return Style.space(42)
     if (moduleDensity >= 1) return Style.space(58)
-    return moduleName === "gpu" || moduleName === "storage" ? Style.space(108) : Style.space(94)
+    return moduleName === "gpu" || moduleName === "storage" || moduleName === "memory" ? Style.space(108) : Style.space(94)
   }
 
   function graphStrokeColor(moduleName, values, opacity) {
@@ -551,15 +577,22 @@ Ui.Panel {
     return Util.alpha(color, opacity)
   }
 
+  // Network and disk graphs scale to their recent peak. The scale shrinks by
+  // at most 10% per repaint, so a spike leaving the graph does not make the
+  // whole graph jump taller at once.
+  property var graphScaleByModule: ({})
+
+  // Callers (ScrollingGraph) clear the canvas and set its transform.
   function paintTileGraph(ctx, width, height, moduleName, primary, secondary, mode) {
-    ctx.reset()
-    ctx.clearRect(0, 0, width, height)
     if (!primary || primary.length < 2) return
     var maximum = 100
     if (moduleName === "network" || moduleName === "disk") {
       maximum = 1
       if (primary) for (var i = 0; i < primary.length; i++) maximum = Math.max(maximum, primary[i])
       if (secondary) for (var j = 0; j < secondary.length; j++) maximum = Math.max(maximum, secondary[j])
+      var previous = Number(graphScaleByModule[moduleName]) || 0
+      maximum = Math.max(maximum, previous * 0.9)
+      graphScaleByModule[moduleName] = maximum
     }
 
     function yFor(value) {
@@ -690,9 +723,10 @@ Ui.Panel {
     tooltipEpoch += 1
   }
   readonly property string primaryNetworkInterface: String(setting("primaryNetworkInterface", ""))
+  readonly property string storageMount: String(setting("storageMount", "/") || "/").trim().replace(/\/+$/, "") || "/"
   readonly property string defaultProcessSort: {
     var sort = String(setting("processSort", "memory"))
-    return sort === "name" || sort === "cpu" || sort === "memory" || sort === "pid" ? sort : "memory"
+    return sort === "name" || sort === "cpu" || sort === "gpu" || sort === "memory" || sort === "pid" ? sort : "memory"
   }
   readonly property int pollInterval: {
     var configured = Number(setting("pollIntervalMs", 3000))
@@ -961,6 +995,14 @@ Ui.Panel {
       + "/usr/bin/printf '%s %s\\n' \"$kind\" \"$line\"; done")
   }
 
+  function setStorageMount(mount) {
+    var next = String(mount || "/")
+    if (next === storageMount) return
+    persistSettings({ storageMount: next })
+    notifyTooltipRefresh()
+    touchBarMetricSnapshot("storage")
+  }
+
   function setPrimaryNetworkInterface(name) {
     persistSettings({ primaryNetworkInterface: String(name || "") })
     refreshNetwork()
@@ -1081,6 +1123,43 @@ Ui.Panel {
     if (!opened) return
     runBoundedShell(processProc, "processProc", processProcTimeoutSec, capProcessList,
       ProcessLogic.buildProcessRefreshScript())
+    refreshProcessPss(false)
+  }
+
+  function refreshProcessPss(force) {
+    if (!opened || processMemoryMode !== "pss") return
+    if (!force && Date.now() - lastProcessPssAt < processPssRefreshMs) return
+    if (runBoundedShell(processPssProc, "processPssProc", processPssTimeoutSec, capProcfs,
+      ProcessLogic.buildProcessPssScript()))
+      lastProcessPssAt = Date.now()
+  }
+
+  function parseProcessPss(raw) {
+    var next = ({})
+    var lines = String(raw || "").split("\n")
+    for (var index = 0; index < lines.length; index++) {
+      var tab = lines[index].indexOf("\t")
+      if (tab <= 0) continue
+      var kb = Number(lines[index].slice(tab + 1)) || 0
+      if (kb > 0) next[lines[index].slice(0, tab)] = kb
+    }
+    processPssByPid = next
+    // Rows are plain objects, so copy them for the view to see new values.
+    var updated = []
+    for (var procIndex = 0; procIndex < processes.length; procIndex++) {
+      var proc = processes[procIndex]
+      var pss = next[String(proc.pid)] || 0
+      updated.push(Object.assign({}, proc, {
+        pssKB: pss,
+        memoryKB: pss > 0 ? pss : proc.rssKB,
+        memoryCalculation: pss > 0 ? "pss" : "rss"
+      }))
+    }
+    processes.splice(0, processes.length)
+    for (var pushIndex = 0; pushIndex < updated.length; pushIndex++)
+      processes.push(updated[pushIndex])
+    processMetricsEpoch += 1
+    rebuildProcessesFromRefresh()
   }
 
   function refreshGpuDiscovery(force) {
@@ -1237,16 +1316,10 @@ Ui.Panel {
     return "Vitals"
   }
 
+  // Tile actions are shown as hover buttons, so the tile itself needs no
+  // tooltip listing clicks.
   function moduleTileTooltip(moduleName) {
-    var expanded = moduleName === "cpu"
-      ? cpuCoresExpanded
-      : expandedModule === moduleName
-    var hint = "Left click · " + (expanded ? "collapse" : "expand")
-      + "\nMiddle click · " + (barShows(moduleName) ? "unpin from bar" : "pin to bar")
-    if (barShows(moduleName)) hint += "\nPinned to bar"
-    if (moduleName === "cpu" || moduleName === "memory" || moduleName === "network" || moduleName === "disk" || moduleName === "gpu")
-      hint += "\nRight click · " + (moduleGraphEnabled(moduleName) ? "hide graph" : "show graph")
-    return hint
+    return ""
   }
 
   function setBarMetric(metric) {
@@ -1277,8 +1350,22 @@ Ui.Panel {
     persistSettings({ pollIntervalMs: interval })
   }
 
-  function pollIntervalLabel() {
-    return String(pollInterval).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " ms"
+  readonly property var pollIntervalChoices: [500, 1000, 2000, 3000, 5000, 10000, 15000]
+
+  function pollIntervalShortLabel(ms) {
+    var seconds = Number(ms) / 1000
+    return (seconds < 1 ? seconds.toFixed(1) : String(Math.round(seconds * 10) / 10)) + " s"
+  }
+
+  // "Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz" -> "Intel Core i9-14900K".
+  function cpuModelShort() {
+    return String(cpuModel || "")
+      .replace(/\((R|TM|tm|r)\)/g, "")
+      .replace(/\s+CPU\b/g, "")
+      .replace(/\s*@\s*[0-9.]+\s*GHz/i, "")
+      .replace(/\s+\d+-Core Processor$/i, "")
+      .replace(/\s+/g, " ")
+      .trim()
   }
 
   function toggleModule(moduleName) {
@@ -1332,7 +1419,7 @@ Ui.Panel {
     var label = networkUsedInterfaceLabel()
     if (label) parts.push(label)
     var iface = networkUsedInterface()
-    var address = networkInterfaceAddress(iface) || localIpAddress
+    var address = networkInterfaceAddress(iface, true) || localIpAddress
     if (address) parts.push(address)
     if (!parts.length) return "Local IP unavailable"
     return parts.join(" · ")
@@ -1414,9 +1501,17 @@ Ui.Panel {
       else if (gpuMetric.sharedMemoryBytes >= 0)
         rows.push({ label: "Shared memory", value: Model.formatBytes(gpuMetric.sharedMemoryBytes) })
     } else if (expandedModule === "storage") {
+      var shownStorage = primaryStorage()
       for (var mountIndex = 0; mountIndex < mounts.length; mountIndex++) {
         var mount = mounts[mountIndex]
-        rows.push({ label: mount.mount === "/" ? "Root (/)" : mount.mount, value: Model.formatBytes(mount.usedBytes) + " / " + Model.formatBytes(mount.sizeBytes) + " · " + Model.mountPercent(mount) + "%" })
+        var isShown = shownStorage !== null && mount.mount === shownStorage.mount
+        rows.push({
+          label: (mount.mount === "/" ? "Root (/)" : mount.mount) + (isShown ? " · shown" : ""),
+          value: Model.formatBytes(mount.usedBytes) + " / " + Model.formatBytes(mount.sizeBytes) + " · " + Model.mountPercent(mount) + "%",
+          action: "storageMount",
+          actionData: mount.mount,
+          highlighted: isShown
+        })
       }
     }
     return rows
@@ -1463,6 +1558,7 @@ Ui.Panel {
       var meta = rows[0].split("\t")
       systemCpuTimes = Number(meta[1]) || 0
       coreCount = Math.max(1, Number(meta[2]) || coreCount)
+      if (processCoreCount !== coreCount) processCoreCount = coreCount
       startIndex = 1
     }
     var deltaSystem = 0
@@ -1473,7 +1569,7 @@ Ui.Panel {
     var seen = ({})
     for (var index = startIndex; index < rows.length; index++) {
       var fields = rows[index].split("\t")
-      if (fields.length < 9) continue
+      if (fields.length < 10) continue
       var pid = Number(fields[0]) || 0
       if (!pid) continue
       var key = String(pid)
@@ -1482,11 +1578,19 @@ Ui.Panel {
       var starttime = String(fields[5] || "").trim()
       if (!/^[0-9]+$/.test(starttime)) continue
       var rss = Number(fields[6]) || 0
-      var pss = Number(fields[7]) || 0
-      var username = clipPlain(String(fields[2] || "").trim(), 64)
-      var command = clipPlain(String(fields[8] || "").trim(), 128)
-      var fullCommand = clipPlain(fields.slice(9).join("\t").trim(), 512)
+      var sharedKB = Math.min(rss, Number(fields[7]) || 0)
+      var pss = processPssByPid[key] || 0
+      var rawCommand = fields[8]
+      var rawArgs = fields[9]
       var proc = processRecordsByPid[key]
+      // Most rows are unchanged between refreshes: reuse their cleaned
+      // strings and display name instead of rebuilding them.
+      var sameText = proc && proc.rawCommand === rawCommand && proc.rawArgs === rawArgs
+      var username = sameText ? proc.username : clipPlain(String(fields[2] || "").trim(), 64)
+      var command = sameText ? proc.command : clipPlain(String(rawCommand || "").trim(), 128)
+      var fullCommand = sameText ? proc.fullCommand : clipPlain(String(rawArgs || "").trim(), 512)
+      var displayName = sameText ? proc.displayName : computeProcessDisplayName(command, fullCommand)
+      var sortName = sameText ? proc.sortName : displayName.toLowerCase()
       if (!proc) {
         proc = {
           pid: pid,
@@ -1495,11 +1599,16 @@ Ui.Panel {
           cpu: cpu,
           starttime: starttime,
           rssKB: rss,
+          sharedKB: sharedKB,
           pssKB: pss,
           memoryKB: pss > 0 ? pss : rss,
           memoryCalculation: pss > 0 ? "pss" : "rss",
           command: command,
-          fullCommand: fullCommand
+          fullCommand: fullCommand,
+          displayName: displayName,
+          sortName: sortName,
+          rawCommand: rawCommand,
+          rawArgs: rawArgs
         }
         processRecordsByPid[key] = proc
       } else {
@@ -1508,11 +1617,16 @@ Ui.Panel {
         proc.cpu = cpu
         proc.starttime = starttime
         proc.rssKB = rss
+        proc.sharedKB = sharedKB
         proc.pssKB = pss
         proc.memoryKB = pss > 0 ? pss : rss
         proc.memoryCalculation = pss > 0 ? "pss" : "rss"
         proc.command = command
         proc.fullCommand = fullCommand
+        proc.displayName = displayName
+        proc.sortName = sortName
+        proc.rawCommand = rawCommand
+        proc.rawArgs = rawArgs
       }
       nextProcesses.push({
         pid: proc.pid,
@@ -1521,11 +1635,14 @@ Ui.Panel {
         cpu: cpu,
         starttime: proc.starttime,
         rssKB: proc.rssKB,
+        sharedKB: proc.sharedKB,
         pssKB: proc.pssKB,
         memoryKB: proc.memoryKB,
         memoryCalculation: proc.memoryCalculation,
         command: proc.command,
-        fullCommand: proc.fullCommand
+        fullCommand: proc.fullCommand,
+        displayName: proc.displayName,
+        sortName: proc.sortName
       })
     }
     for (var staleKey in processRecordsByPid) {
@@ -1539,8 +1656,7 @@ Ui.Panel {
     for (var pushIndex = 0; pushIndex < nextProcesses.length; pushIndex++)
       processes.push(nextProcesses[pushIndex])
     processMetricsEpoch += 1
-    rebuildProcesses()
-    markMetricsUpdated()
+    rebuildProcessesFromRefresh()
   }
 
   function parseMemory(raw) {
@@ -1559,7 +1675,6 @@ Ui.Panel {
     memoryHistory = trackMetricHistory() ? Model.append(memoryHistory, memoryUsage, historySize) : memoryHistory
     notifyTooltipRefresh()
     touchBarMetricSnapshot("memory")
-    markMetricsUpdated()
   }
 
   function parseCpu(raw) {
@@ -1579,7 +1694,6 @@ Ui.Panel {
     if (!cpuIncludeCores) {
       notifyTooltipRefresh()
       touchBarMetricSnapshot("cpu")
-      markMetricsUpdated()
       return
     }
 
@@ -1610,7 +1724,6 @@ Ui.Panel {
     previousCpuCores = nextPrevious
     notifyTooltipRefresh()
     touchBarMetricSnapshot("cpu")
-    markMetricsUpdated()
   }
 
   function parseUptime(raw) {
@@ -2068,9 +2181,17 @@ Ui.Panel {
 
   function primaryStorage() {
     for (var index = 0; index < mounts.length; index++) {
-      if (mounts[index].mount === "/") return mounts[index]
+      if (mounts[index].mount === storageMount) return mounts[index]
+    }
+    for (var rootIndex = 0; rootIndex < mounts.length; rootIndex++) {
+      if (mounts[rootIndex].mount === "/") return mounts[rootIndex]
     }
     return mounts.length ? mounts[0] : null
+  }
+
+  function diskCountLabel() {
+    var n = diskDevices.length
+    return n ? n + (n === 1 ? " physical disk" : " physical disks") : "No physical disk counter"
   }
 
   function diskDeviceLabel() {
@@ -2198,7 +2319,10 @@ Ui.Panel {
     }
     if (String(selected.vendor) === "NVIDIA") {
       runBounded(nvidiaProc, "nvidiaProc", 6, capSmall, ["/usr/bin/nvidia-smi", "--query-gpu=pci.bus_id,utilization.gpu,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])
-      runBounded(nvidiaProcessProc, "nvidiaProcessProc", 6, capProcfs, ["/usr/bin/nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
+      // Per-process GPU use (graphics and compute) for the process list;
+      // only needed while the dashboard is open.
+      if (opened)
+        runBounded(nvidiaProcessProc, "nvidiaProcessProc", 6, capProcfs, ["/usr/bin/nvidia-smi", "pmon", "-c", "1", "-s", "um"])
       return
     }
     if (String(selected.vendor) === "AMD" && isFixedPciBdf(selectedGpuBdf)) {
@@ -2246,7 +2370,6 @@ Ui.Panel {
       }
       intelGpuTopState = "ok"
       updateGpuMetric(bdf, { usage: displayGpuUsage(maxBusy, false) })
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("intel_gpu_top", error)
     }
@@ -2267,7 +2390,6 @@ Ui.Panel {
         }
         updateGpuMetric(bdf, metric)
       }
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("nvidia-smi", error)
     }
@@ -2377,7 +2499,6 @@ Ui.Panel {
       }
       processGpuMetricsByPid = nextProcessMetrics
       previousGpuEnginesByPid = nextPreviousPid
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("gpu fdinfo", error)
     }
@@ -2393,29 +2514,83 @@ Ui.Panel {
     return details.join(" · ")
   }
 
+  // Parses `nvidia-smi pmon -s um`: a "# gpu pid type sm mem ... fb ..."
+  // header, a units line, then one row per process using the GPU. Columns
+  // vary by driver version, so they are found by name. "-" means no sample.
   function parseNvidiaProcesses(raw) {
     try {
-      var next = Object.assign({}, processGpuMetricsByPid)
-      var lines = String(raw || "").trim().split("\n")
+      var next = ({})
+      var lines = String(raw || "").split("\n")
+      var columns = null
       for (var index = 0; index < lines.length; index++) {
-        var values = lines[index].split(",")
-        if (values.length < 2) continue
-        var pid = String(Number(values[0].trim()) || "")
-        var usedMiB = Number(values[1].trim())
-        if (!pid || !isFinite(usedMiB)) continue
-        next[pid] = Object.assign({}, next[pid] || {}, { vramUsedBytes: usedMiB * 1048576 })
+        var line = lines[index].trim()
+        if (!line) continue
+        if (line[0] === "#") {
+          if (!columns) {
+            var names = line.slice(1).trim().split(/\s+/)
+            if (names.indexOf("pid") >= 0) columns = names
+          }
+          continue
+        }
+        if (!columns) continue
+        var values = line.split(/\s+/)
+        var pid = String(Number(values[columns.indexOf("pid")]) || "")
+        if (!pid) continue
+        var smIndex = columns.indexOf("sm")
+        var fbIndex = columns.indexOf("fb")
+        var sm = smIndex >= 0 ? Number(values[smIndex]) : NaN
+        var fbMiB = fbIndex >= 0 ? Number(values[fbIndex]) : NaN
+        next[pid] = {
+          usage: isFinite(sm) ? sm : 0,
+          vramUsedBytes: isFinite(fbMiB) ? fbMiB * 1048576 : 0
+        }
       }
       processGpuMetricsByPid = next
-      markMetricsUpdated()
     } catch (error) {
-      warnParseFailure("nvidia-smi processes", error)
+      warnParseFailure("nvidia-smi pmon", error)
     }
   }
+
+  // GPU use per process row (groups add up their members). Usage is a
+  // share of the whole GPU; -1 means the process is not using the GPU.
+  function processGpuUsage(process) {
+    if (!process) return -1
+    if (process.isGroup) return process.gpuUsage
+    var metric = processGpuMetricsByPid[String(process.pid)]
+    return metric && metric.usage >= 0 ? metric.usage : -1
+  }
+
+  function processGpuMemoryBytes(process) {
+    if (!process) return 0
+    if (process.isGroup) return process.gpuMemoryBytes
+    var metric = processGpuMetricsByPid[String(process.pid)]
+    if (!metric) return 0
+    return metric.vramUsedBytes > 0 ? metric.vramUsedBytes : Math.max(0, Number(metric.sharedMemoryBytes) || 0)
+  }
+
+  function processGpuLabel(process) {
+    var usage = processGpuUsage(process)
+    if (usage < 0) return processGpuMemoryBytes(process) > 0 ? "0%" : ""
+    return Math.round(usage) + "%"
+  }
+
   function processMemoryKB(process) {
     if (!process) return 0
+    if (process.isGroup)
+      return processMemoryMode === "pss" && process.pssKB > 0 ? process.pssKB : process.memoryEstimateKB
     if (processMemoryMode === "rss") return Number(process.rssKB || process.memoryKB) || 0
     if (processMemoryMode === "pss") return Number(process.pssKB || process.rssKB || process.memoryKB) || 0
     return Number(process.memoryKB || process.pssKB || process.rssKB) || 0
+  }
+
+  // Group memory in RSS mode (or before PSS arrives) is an estimate: each
+  // member's private memory, plus shared memory counted once.
+  function processMemoryIsEstimate(process) {
+    return !!process && process.isGroup && !(processMemoryMode === "pss" && process.pssKB > 0)
+  }
+
+  function processMemoryText(process) {
+    return (processMemoryIsEstimate(process) ? "≈" : "") + Model.formatMemory(processMemoryKB(process))
   }
 
   function processMemoryLabel(process) {
@@ -2424,34 +2599,51 @@ Ui.Panel {
     return String(process && process.memoryCalculation || "rss") === "pss" ? "PSS" : "RSS"
   }
 
+  // Collected values are per core; scale them for display.
+  function processCpuScaled(value) {
+    var cpu = Number(value) || 0
+    return processCpuScale === "machine" ? cpu / Math.max(1, processCoreCount) : cpu
+  }
+
   function processCpuPercent(process) {
     processMetricsEpoch
-    return Number(process && process.cpu) || 0
+    return processCpuScaled(process && process.cpu)
   }
 
   function processCpuLabel(process) {
     return processCpuPercent(process).toFixed(1) + "%"
   }
 
-  // `ps comm` is limited to 15 characters on Linux. Prefer the first token
-  // of the full command so process titles such as gpu-screen-recorder remain
-  // readable in the list.
+  // Red means real pressure in the scale shown: most of the machine, or
+  // (per core) one process pegging a core.
+  function processCpuUrgent(process) {
+    if (!process) return false
+    if (processCpuScale === "core" && process.isGroup) return usageIsUrgent(process.cpuMax)
+    return usageIsUrgent(processCpuPercent(process))
+  }
+
+  function toggleProcessCpuScale() {
+    persistSettings({ processCpuScale: processCpuScale === "machine" ? "core" : "machine" })
+  }
+
+  // `ps comm` is limited to 15 characters on Linux. When it was cut short
+  // and the program's file name continues it, show the file name instead
+  // (gpu-screen-reco -> gpu-screen-recorder). Otherwise keep comm, which
+  // carries names such as "Isolated Web Co" that the binary path lacks.
+  function computeProcessDisplayName(command, fullCommand) {
+    var comm = String(command || "")
+    var token = String(fullCommand || "").trim().split(/\s+/)[0] || ""
+    if (token.indexOf("/") === 0) token = token.slice(token.lastIndexOf("/") + 1)
+    if (token.length > 1 && token[0] === "[" && token[token.length - 1] === "]") token = token.slice(1, -1)
+    if (!comm) return token || "unknown"
+    if (comm.length >= 15 && token.length > comm.length && token.indexOf(comm) === 0) return token
+    return comm
+  }
+
   function processDisplayName(process) {
-    var fullCommand = String(process && process.fullCommand || "").trim()
-    if (fullCommand) {
-      var name = fullCommand.split(/\s+/)[0]
-      // Only strip actual filesystem paths. Kernel worker names such as
-      // [kworker/R-kthrotld] contain a slash as part of their name.
-      if (name.indexOf("/") === 0) {
-        var slash = name.lastIndexOf("/")
-        if (slash >= 0) name = name.slice(slash + 1)
-      }
-      if (name.length > 1 && name[0] === "[" && name[name.length - 1] === "]") {
-        name = name.slice(1, -1)
-      }
-      if (name) return name
-    }
-    return String(process && process.command || "unknown")
+    if (!process) return "unknown"
+    if (process.displayName) return process.displayName
+    return computeProcessDisplayName(process.command, process.fullCommand)
   }
 
   function processTreeShortSuffix(process) {
@@ -2530,12 +2722,24 @@ Ui.Panel {
       var a
       var b
       if (key === "name") {
-        a = processDisplayName(left).toLowerCase()
-        b = processDisplayName(right).toLowerCase()
-        return ascending ? a.localeCompare(b) : b.localeCompare(a)
+        a = left.sortName || processDisplayName(left).toLowerCase()
+        b = right.sortName || processDisplayName(right).toLowerCase()
+        if (a === b) return ascending ? left.pid - right.pid : right.pid - left.pid
+        return (a < b) === ascending ? -1 : 1
       }
-      a = key === "memory" ? processMemoryKB(left) : Number(key === "pid" ? left.pid : left.cpu) || 0
-      b = key === "memory" ? processMemoryKB(right) : Number(key === "pid" ? right.pid : right.cpu) || 0
+      if (key === "gpu") {
+        // Usage first; video memory breaks ties, so GPU users rank above
+        // processes that are not using it at all.
+        a = processGpuUsage(left)
+        b = processGpuUsage(right)
+        if (a === b) {
+          a = processGpuMemoryBytes(left)
+          b = processGpuMemoryBytes(right)
+        }
+        return ascending ? a - b : b - a
+      }
+      a = key === "memory" ? processMemoryKB(left) : Number(key === "pid" ? (left.sortPid || left.pid) : left.cpu) || 0
+      b = key === "memory" ? processMemoryKB(right) : Number(key === "pid" ? (right.sortPid || right.pid) : right.cpu) || 0
       return ascending ? a - b : b - a
     })
     return list
@@ -2551,7 +2755,7 @@ Ui.Panel {
       if (processFilter === "user" && process.username !== currentUser) continue
       if (processFilter === "system" && process.username === currentUser) continue
       if (search
-        && root.processDisplayName(process).toLowerCase().indexOf(search) === -1
+        && String(process.sortName || root.processDisplayName(process).toLowerCase()).indexOf(search) === -1
         && String(process.command || "").toLowerCase().indexOf(search) === -1
         && String(process.fullCommand || "").toLowerCase().indexOf(search) === -1
         && String(process.pid || "").indexOf(search) === -1) continue
@@ -2660,7 +2864,7 @@ Ui.Panel {
   function rebuildProcesses() {
     var source = processes || []
     var filtered = collectFilteredProcesses()
-    var desired = sortProcessArray(filtered.slice())
+    var desired = sortProcessArray(processGroupByName ? groupProcessesByName(filtered) : filtered.slice())
 
     var nextCountLabel = desired.length === source.length
       ? "PROCESSES (" + source.length + ")"
@@ -2668,6 +2872,105 @@ Ui.Panel {
     if (nextCountLabel !== processCountLabel) processCountLabel = nextCountLabel
 
     filteredProcesses = desired
+    if (processSlots.length !== desired.length) {
+      var slots = []
+      for (var slot = 0; slot < desired.length; slot++) slots.push(slot)
+      processSlots = slots
+    }
+  }
+
+  // Processes sharing a display name become one row once there are two or
+  // more of them. A single process stays a plain row.
+  function groupProcessesByName(list) {
+    var byName = ({})
+    var order = []
+    for (var index = 0; index < list.length; index++) {
+      var proc = list[index]
+      var name = processDisplayName(proc)
+      if (!byName[name]) {
+        byName[name] = []
+        order.push(name)
+      }
+      byName[name].push(proc)
+    }
+    var result = []
+    for (var orderIndex = 0; orderIndex < order.length; orderIndex++) {
+      var members = byName[order[orderIndex]]
+      if (members.length === 1) {
+        result.push(members[0])
+        continue
+      }
+      var cpu = 0
+      var cpuMax = 0
+      var rss = 0
+      var privateKB = 0
+      var sharedMax = 0
+      var pss = 0
+      var pssComplete = true
+      var minPid = 0
+      var gpuUsage = -1
+      var gpuMemoryBytes = 0
+      for (var memberIndex = 0; memberIndex < members.length; memberIndex++) {
+        var member = members[memberIndex]
+        var memberCpu = Number(member.cpu) || 0
+        var memberRss = Number(member.rssKB) || 0
+        var memberShared = Math.min(memberRss, Number(member.sharedKB) || 0)
+        cpu += memberCpu
+        cpuMax = Math.max(cpuMax, memberCpu)
+        rss += memberRss
+        privateKB += memberRss - memberShared
+        sharedMax = Math.max(sharedMax, memberShared)
+        if (member.pssKB > 0) pss += member.pssKB
+        else pssComplete = false
+        if (!minPid || member.pid < minPid) minPid = member.pid
+        var memberGpu = processGpuUsage(member)
+        if (memberGpu >= 0) gpuUsage = Math.max(0, gpuUsage) + memberGpu
+        gpuMemoryBytes += processGpuMemoryBytes(member)
+      }
+      var name = order[orderIndex]
+      result.push({
+        isGroup: true,
+        pid: "group:" + name,
+        sortPid: minPid,
+        displayName: name,
+        sortName: members[0].sortName || name.toLowerCase(),
+        command: name,
+        fullCommand: "",
+        username: members[0].username,
+        count: members.length,
+        members: sortProcessArray(members.slice()),
+        cpu: cpu,
+        cpuMax: cpuMax,
+        rssKB: rss,
+        memoryEstimateKB: privateKB + sharedMax,
+        gpuUsage: gpuUsage,
+        gpuMemoryBytes: gpuMemoryBytes,
+        pssKB: pssComplete ? pss : 0
+      })
+    }
+    return result
+  }
+
+  function setProcessGroupByName(enabled) {
+    persistSettings({ processGroupByName: !!enabled })
+  }
+
+  // Refreshes that land while the list is being scrolled wait until the
+  // scroll ends, so rows do not change under the pointer.
+  function rebuildProcessesFromRefresh() {
+    var list = processListView()
+    if (list && list.moving) {
+      processRebuildPending = true
+      return
+    }
+    processRebuildPending = false
+    rebuildProcesses()
+  }
+
+  function flushPendingProcessRebuild() {
+    if (!processRebuildPending) return
+    processRebuildPending = false
+    rebuildProcesses()
   }
 
   function processByPid(pid) {
@@ -2734,14 +3037,17 @@ Ui.Panel {
   }
 
   function processTreeStats(proc) {
-    var cpu = (Number(proc && proc.cpu) || 0).toFixed(1) + "%"
+    var cpu = processCpuPercent(proc).toFixed(1) + "%"
     var mem = Model.formatMemory(processMemoryKB(proc))
     return processTreePadLeft(cpu, 6) + "  " + processTreePadLeft(mem, 8)
   }
 
   function processTreeBlockText(pid) {
-    var rows = processTreeRows(pid)
-    if (!rows.length) return ""
+    return processTreeBlockTextFromRows(processTreeRows(pid))
+  }
+
+  function processTreeBlockTextFromRows(rows) {
+    if (!rows || !rows.length) return ""
     var labels = []
     for (var labelIndex = 0; labelIndex < rows.length; labelIndex++)
       labels.push(processTreeLine(rows[labelIndex]))
@@ -2769,8 +3075,11 @@ Ui.Panel {
     rebuildProcesses()
   }
 
-  function sortLabel(title, key) {
-    return title + (processSort === key ? (processSortAscending ? " ↑" : " ↓") : "")
+  // The arrow a sort header shows: the current direction when the column is
+  // sorted, otherwise the direction a click would sort it in.
+  function sortArrow(key) {
+    var ascending = processSort === key ? processSortAscending : (key === "name" || key === "pid")
+    return ascending ? "↑" : "↓"
   }
 
   function processCanBeManaged(process) {
@@ -2780,31 +3089,81 @@ Ui.Panel {
     return !!process && Number(process.pid) > 1
   }
 
+  function processActionTarget(process) {
+    if (!processCanBeManaged(process)) return null
+    if (!/^[0-9]+$/.test(String(process.starttime || ""))) return null
+    return { pid: Number(process.pid), starttime: String(process.starttime) }
+  }
+
   function requestProcessAction(process, forceKill) {
-    if (!processCanBeManaged(process)) return
-    if (!/^[0-9]+$/.test(String(process.starttime || ""))) return
+    var target = processActionTarget(process)
+    if (!target) return
     pendingProcess = process
+    pendingTargets = [target]
     pendingForceKill = forceKill
-    pendingStarttime = String(process.starttime)
     confirmDialog.opened = true
   }
 
+  function requestGroupAction(group, forceKill) {
+    if (!group || !group.isGroup) return
+    var targets = []
+    for (var index = 0; index < group.members.length; index++) {
+      var target = processActionTarget(group.members[index])
+      if (target) targets.push(target)
+    }
+    if (!targets.length) return
+    pendingProcess = group
+    pendingTargets = targets
+    pendingForceKill = forceKill
+    confirmDialog.opened = true
+  }
+
+  function pendingActionName() {
+    var process = pendingProcess
+    if (!process) return "process"
+    if (process.isGroup) return clipPlain(process.displayName, 128) + " ×" + pendingTargets.length
+    return clipPlain(process.command || "process", 128) + " (" + process.pid + ")"
+  }
+
+  function pendingActionPrompt() {
+    var process = pendingProcess
+    var verb = pendingForceKill ? "Force kill" : "Terminate"
+    var warning = pendingForceKill ? " Unsaved data may be lost." : ""
+    if (process && process.isGroup)
+      return verb + " all " + pendingTargets.length + " " + String(process.displayName) + " processes?" + warning
+    return verb + " " + String(process && process.command || "this process")
+      + " (PID " + String(process && process.pid || "") + ")?" + warning
+  }
+
   function applyProcessAction() {
-    var pid = Number(pendingProcess && pendingProcess.pid)
-    var starttime = String(pendingStarttime || "")
-    if (!isFinite(pid) || pid <= 1 || !/^[0-9]+$/.test(starttime) || actionProc.running) {
+    var pairs = []
+    var targets = pendingTargets || []
+    for (var index = 0; index < targets.length; index++) {
+      var pid = Number(targets[index].pid)
+      var starttime = String(targets[index].starttime || "")
+      if (!isFinite(pid) || pid <= 1 || !/^[0-9]+$/.test(starttime)) continue
+      pairs.push(pid + ":" + starttime)
+    }
+    if (!pairs.length || actionProc.running) {
       confirmDialog.opened = false
       return
     }
     var sig = pendingForceKill ? "-KILL" : "-TERM"
-    runBoundedShell(actionProc, "actionProc", 2, 256,
-      "pid=" + pid + "; want=" + starttime + "; sig=" + sig + "; "
-      + "raw=$(/usr/bin/head -c 4096 /proc/${pid}/stat) || exit 1; "
+    // Each PID is signalled only if its start time still matches, so a PID
+    // reused by a new process is never hit. Prints how many were signalled;
+    // exits 2 when none matched and 1 when every kill that matched failed.
+    runBoundedShell(actionProc, "actionProc", 5, 256,
+      "sig=" + sig + "; ok=0; failed=0; "
+      + "for t in " + pairs.join(" ") + "; do "
+      + "pid=${t%%:*}; want=${t##*:}; "
+      + "raw=$(/usr/bin/head -c 4096 /proc/${pid}/stat 2>/dev/null) || continue; "
       + "start=$(printf '%s\\n' \"$raw\" | /usr/bin/awk '{ if (match($0, /\\) /)) { rest=substr($0, RSTART+2); split(rest, a, \" \"); print a[20]; } }'); "
-      + "[ \"$start\" = \"$want\" ] || exit 2; "
-      + "exec /usr/bin/kill \"$sig\" \"$pid\"")
-    actionMessage = (pendingForceKill ? "Force-killing " : "Terminating ")
-      + clipPlain(pendingProcess && pendingProcess.command || "process", 128) + " (" + pid + ")…"
+      + "[ \"$start\" = \"$want\" ] || continue; "
+      + "if /usr/bin/kill \"$sig\" \"$pid\"; then ok=$((ok+1)); else failed=$((failed+1)); fi; "
+      + "done; "
+      + "/usr/bin/printf '%s' \"$ok\"; "
+      + "[ \"$ok\" -gt 0 ] && exit 0; [ \"$failed\" -gt 0 ] && exit 1; exit 2")
+    actionMessage = (pendingForceKill ? "Force-killing " : "Terminating ") + pendingActionName() + "…"
     confirmDialog.opened = false
   }
 
@@ -2816,8 +3175,12 @@ Ui.Panel {
   }
 
   onProcessSearchChanged: rebuildProcesses()
+  onProcessGroupByNameChanged: rebuildProcesses()
   onProcessFilterChanged: rebuildProcesses()
-  onProcessMemoryModeChanged: rebuildProcesses()
+  onProcessMemoryModeChanged: {
+    rebuildProcesses()
+    refreshProcessPss(true)
+  }
   onExpandedPidChanged: if (processListScrollLocked) scheduleProcessScrollRestore()
   onProcessTreePidChanged: if (processListScrollLocked) scheduleProcessScrollRestore()
   onDisplayedProcessListHeightChanged: if (processListScrollLocked) scheduleProcessScrollRestore()
@@ -2847,6 +3210,11 @@ Ui.Panel {
     refreshNow()
   }
   Component.onDestruction: root.stopAllMonitorProcs()
+
+  TextMetrics { id: cpuColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: root.processCpuSample }
+  TextMetrics { id: gpuColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: "100%" }
+  TextMetrics { id: memColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: "≈1023 MiB" }
+  TextMetrics { id: pidColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: "4194304" }
 
   Timer {
     interval: root.pollInterval
@@ -2942,6 +3310,17 @@ Ui.Panel {
       onStreamFinished: {
         var accepted = root.collectorText(text, data, root.capProcessList, "processes")
         if (accepted !== null) root.parseProcesses(accepted)
+      }
+    }
+  }
+
+  Process {
+    id: processPssProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "process pss")
+        if (accepted !== null) root.parseProcessPss(accepted)
       }
     }
   }
@@ -3185,19 +3564,23 @@ Ui.Panel {
 
   Process {
     id: actionProc
+    stdout: StdioCollector { id: actionOutput; waitForEnd: true }
     stderr: StdioCollector { id: actionError; waitForEnd: true }
     onExited: function(exitCode) {
       var process = root.pendingProcess
-      var name = root.clipPlain(process && process.command || "process", 128)
-      if (exitCode === 0)
+      var name = root.pendingActionName()
+      var signalled = Number(String(actionOutput.text || "").trim()) || 0
+      if (exitCode === 0 && process && process.isGroup && signalled < root.pendingTargets.length)
+        root.actionMessage = (root.pendingForceKill ? "Force-killed " : "Terminated ") + signalled + " of " + name
+      else if (exitCode === 0)
         root.actionMessage = (root.pendingForceKill ? "Force-killed " : "Terminated ") + name
       else if (exitCode === 2)
         root.actionMessage = "Process identity changed; not signalling a reused PID"
       else
         root.actionMessage = "Could not manage process: " + root.clipPlain(actionError.text || "permission denied", 160)
       root.pendingProcess = null
+      root.pendingTargets = []
       root.pendingForceKill = false
-      root.pendingStarttime = ""
       afterActionRefresh.restart()
     }
   }
@@ -3237,31 +3620,32 @@ Ui.Panel {
         anchors.right: parent.right
         spacing: Style.spacing.sm
 
+        // Header. Its text starts where the tile text does and its last
+        // icon ends where the tiles' corner icons do, so the header and
+        // the grid share one set of edges.
         RowLayout {
           Layout.fillWidth: true
-          spacing: Style.spacing.sm
+          Layout.leftMargin: Style.spacing.sm
+          Layout.rightMargin: Style.spacing.xxs
+          Layout.bottomMargin: Style.spacing.xxs
+          spacing: Style.spacing.xxs
 
           ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
+            // The panel's title: one step above the tile headings, below
+            // the tile values, so the readings stay the loudest thing.
             Text {
               Layout.fillWidth: true
-              text: root.cpuModel || "Vitals"
+              text: root.cpuModelShort() || "Vitals"
               color: root.barForeground
               font.family: Style.font.family
-              font.pixelSize: Style.font.subtitle
+              font.pixelSize: Style.font.body
               font.weight: Font.DemiBold
               elide: Text.ElideRight
             }
             Text {
               text: root.uptime || "Collecting system data…"
-              color: root.mutedText
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
-            }
-            Text {
-              visible: root.lastMetricsUpdatedLabel !== ""
-              text: root.lastMetricsUpdatedLabel
               color: root.mutedText
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
@@ -3275,36 +3659,58 @@ Ui.Panel {
             tooltipText: "Switch monitored GPU"
             onClicked: root.cycleGpu()
           }
-          RowLayout {
-            spacing: 0
-            Ui.Button {
-              text: "−"
-              fontSize: Style.font.body
-              horizontalPadding: Style.spacing.xs
-              tooltipText: "Reduce polling interval by 500 ms"
-              enabled: root.pollInterval > 500
-              onClicked: root.setPollInterval(root.pollInterval - 500)
-            }
-            Text {
-              text: root.pollIntervalLabel()
-              color: root.mutedText
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-              horizontalAlignment: Text.AlignHCenter
-              Layout.preferredWidth: Style.space(66)
-            }
-            Ui.Button {
-              text: "+"
-              fontSize: Style.font.body
-              horizontalPadding: Style.spacing.xs
-              tooltipText: "Increase polling interval by 500 ms"
-              enabled: root.pollInterval < 15000
-              onClicked: root.setPollInterval(root.pollInterval + 500)
+          Ui.Button {
+            id: pollButton
+            // Same caret as the tiles' expandable headings.
+            text: root.pollIntervalShortLabel(root.pollInterval) + " ⌄"
+            fontSize: Style.font.caption
+            horizontalPadding: Style.spacing.xs
+            verticalPadding: Style.spacing.xs
+            foreground: root.mutedText
+            selected: pollMenu.opened
+            tooltipText: "Update interval"
+            onClicked: pollMenu.opened ? pollMenu.close() : pollMenu.open()
+
+            Popup {
+              id: pollMenu
+              parent: pollButton
+              x: pollButton.width - width
+              y: pollButton.height + Style.spacing.xxs
+              width: Style.space(96)
+              padding: Style.spacing.xxs
+              modal: false
+              focus: true
+              closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+              background: Ui.BorderSurface {
+                color: Color.background
+                borderSpec: Border.flat(Util.alpha(root.barForeground, 0.2), 1)
+                radius: Style.cornerRadius
+              }
+              contentItem: Column {
+                Repeater {
+                  model: root.pollIntervalChoices
+                  Ui.Button {
+                    required property var modelData
+                    width: pollMenu.availableWidth
+                    leftAlign: true
+                    text: root.pollIntervalShortLabel(modelData)
+                    fontSize: Style.font.caption
+                    selected: root.pollInterval === modelData
+                    onClicked: {
+                      root.setPollInterval(modelData)
+                      pollMenu.close()
+                    }
+                  }
+                }
+              }
             }
           }
           Ui.Button {
-            text: "↻"
-            fontSize: Style.font.title
+            iconText: "󰑐"
+            iconSize: Style.font.body
+            horizontalPadding: Style.spacing.xs
+            verticalPadding: Style.spacing.xs
+            foreground: root.mutedText
             tooltipText: "Refresh now"
             onClicked: root.refreshNow()
           }
@@ -3329,12 +3735,11 @@ Ui.Panel {
     Ui.ConfirmDialog {
       id: confirmDialog
       anchors.fill: parent
-      message: root.pendingForceKill
-        ? "Force kill " + String(root.pendingProcess && root.pendingProcess.command || "this process") + " (PID " + String(root.pendingProcess && root.pendingProcess.pid || "") + ")? Unsaved data may be lost."
-        : "Terminate " + String(root.pendingProcess && root.pendingProcess.command || "this process") + " (PID " + String(root.pendingProcess && root.pendingProcess.pid || "") + ")?"
+      message: root.pendingActionPrompt()
       confirmText: root.pendingForceKill ? "Force kill" : "Terminate"
       onCanceled: {
         root.pendingProcess = null
+        root.pendingTargets = []
         root.pendingForceKill = false
         opened = false
       }

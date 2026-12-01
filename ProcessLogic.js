@@ -1,6 +1,7 @@
 .pragma library
 
 var PROCESS_SCAN_LIMIT = 400
+var MAX_ARGS_LENGTH = 512
 
 function instantProcessCpuPercent(pid, utime, stime, deltaSystem, coreCount, previousProcessCpu) {
   var jiffies = (Number(utime) || 0) + (Number(stime) || 0)
@@ -22,14 +23,24 @@ function instantProcessCpuPercent(pid, utime, stime, deltaSystem, coreCount, pre
   }
 }
 
+// Fields per row: pid, ppid, user, utime, stime, starttime, rss, sharedKB,
+// comm, args. sharedKB is resident memory that can be shared with other
+// processes (file-backed and shmem pages, from /proc/<pid>/statm).
+// PSS is not read here: it makes the kernel walk every process's memory map
+// (hundreds of ms per call). buildProcessPssScript reads it separately.
 function buildProcessRefreshScript(limit) {
   var maxRows = Math.max(64, Number(limit) || PROCESS_SCAN_LIMIT)
   return ""
     + "cpu_total=$(/usr/bin/awk '/^cpu / { s=0; for (i=2; i<=NF; i++) s+=$i; print s; exit }' /proc/stat); "
     + "core_count=$(/usr/bin/grep -c '^cpu[0-9]' /proc/stat); "
     + "/usr/bin/printf '__CPU__\\t%s\\t%s\\n' \"$cpu_total\" \"${core_count:-1}\"; "
-    + "/usr/bin/ps -eo pid=,ppid=,user:64=,rss=,pss=,comm=,args= --delimiter $'\\t' --no-headers --sort=-rss | /usr/bin/head -n " + maxRows + " | "
-    + "/usr/bin/awk -F '\\t' '"
+    + "/usr/bin/ps -eo pid=,ppid=,user:64=,rss=,comm=,args= --delimiter $'\\t' --no-headers --sort=-rss | /usr/bin/head -n " + maxRows + " | "
+    + "/usr/bin/awk -F '\\t' -v page_kb=$(( $(/usr/bin/getconf PAGESIZE) / 1024 )) '"
+    + "function read_shared(pid,   f, line, b) {"
+    + "  f=\"/proc/\" pid \"/statm\";"
+    + "  if ((getline line < f) <= 0) { close(f); return 0 }"
+    + "  close(f); split(line, b, \" \"); return b[3] * page_kb"
+    + "}"
     + "function read_stat(pid) {"
     + "  f=\"/proc/\" pid \"/stat\";"
     + "  if ((getline line < f) <= 0) { close(f); return 0 }"
@@ -41,8 +52,22 @@ function buildProcessRefreshScript(limit) {
     + "{"
     + "  pid=$1; if (pid == \"\") next;"
     + "  if (!read_stat(pid)) next;"
-    + "  args=$8; for (i=9; i<=NF; i++) args=args \"\\t\" $i;"
-    + "  printf \"%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\", pid, $2, $3, utime, stime, starttime, $4, $5, $6, args"
+    + "  args=$6; for (i=7; i<=NF; i++) args=args \" \" $i;"
+    + "  if (length(args) > " + MAX_ARGS_LENGTH + ") args=substr(args, 1, " + MAX_ARGS_LENGTH + ");"
+    + "  printf \"%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\", pid, $2, $3, utime, stime, starttime, $4, read_shared(pid), $5, args"
+    + "}'"
+}
+
+// Prints "pid<TAB>pssKB" for the largest processes by RSS.
+function buildProcessPssScript(limit) {
+  var maxRows = Math.max(64, Number(limit) || PROCESS_SCAN_LIMIT)
+  return ""
+    + "/usr/bin/ps -eo pid= --no-headers --sort=-rss | /usr/bin/head -n " + maxRows + " | "
+    + "/usr/bin/awk '{"
+    + "  f=\"/proc/\" $1 \"/smaps_rollup\"; pss=\"\";"
+    + "  while ((getline line < f) > 0) if (line ~ /^Pss:/) { split(line, a, \" \"); pss=a[2]; break }"
+    + "  close(f);"
+    + "  if (pss != \"\") printf \"%s\\t%s\\n\", $1, pss"
     + "}'"
 }
 
