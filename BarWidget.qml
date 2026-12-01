@@ -63,6 +63,7 @@ BarWidget {
   // one of them by half a digit whenever any value changed length.) Values
   // wider than their slot (a 100% reading) grow the widget.
   readonly property real metricsWidth: Math.max(reservedWidth, Math.ceil(metricsGrid.implicitWidth))
+  // reservedWidth only holds the width before the slots exist.
   readonly property real reservedWidth: {
     void fontMetrics.font.family
     void fontMetrics.font.pixelSize
@@ -157,9 +158,21 @@ BarWidget {
       Item {
         id: slot
         required property var modelData
+        // Measured from rendered Text, the same way the row is laid out:
+        // FontMetrics advances run a pixel or two narrower than a Text's
+        // implicitWidth, which made every slot fall back to its live width.
         implicitWidth: root.vertical ? slotRow.implicitWidth
-          : Math.max(root.slotWidth(slot.modelData), Math.ceil(slotRow.implicitWidth))
+          : Math.ceil(slotIcon.implicitWidth + root.iconGap + Math.max(slotSample.implicitWidth, slotValue.implicitWidth))
         implicitHeight: fontMetrics.height
+
+        Text {
+          id: slotSample
+          visible: false
+          text: root.valueSample(slot.modelData)
+          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          font.pixelSize: Style.font.body
+          renderType: Text.NativeRendering
+        }
 
         Row {
           id: slotRow
@@ -169,6 +182,7 @@ BarWidget {
           height: fontMetrics.height
 
           Text {
+            id: slotIcon
             text: {
               void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
               return panelLoader.item ? panelLoader.item.barIcon(slot.modelData) : ""
@@ -181,6 +195,7 @@ BarWidget {
             verticalAlignment: Text.AlignVCenter
           }
           Text {
+            id: slotValue
             text: {
               void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
               return panelLoader.item ? panelLoader.item.barMetricValueFromSnapshot(slot.modelData) : ""
