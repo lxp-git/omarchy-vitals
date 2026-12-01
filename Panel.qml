@@ -112,6 +112,13 @@ Ui.Panel {
   property string processFilter: "all" // all, user, system
   property string processSort: "memory" // name, cpu, memory, pid
   property string processMemoryMode: "rss" // rss, pss
+  // PSS is slow to read (the kernel walks each memory map), so it is
+  // collected in its own pass, at most every processPssRefreshMs, only in
+  // PSS mode, and cached by PID between passes.
+  property var processPssByPid: ({})
+  property double lastProcessPssAt: 0
+  readonly property int processPssRefreshMs: 10000
+  readonly property int processPssTimeoutSec: 20
   property bool processSortAscending: false
   property var filteredProcesses: []
   property int processMetricsEpoch: 0
@@ -350,6 +357,7 @@ Ui.Panel {
       ["memInfoProc", memInfoProc],
       ["cpuProc", cpuProc],
       ["processProc", processProc],
+      ["processPssProc", processPssProc],
       ["uptimeProc", uptimeProc],
       ["cpuInfoProc", cpuInfoProc],
       ["cpuTemperatureProc", cpuTemperatureProc],
@@ -1090,6 +1098,43 @@ Ui.Panel {
     if (!opened) return
     runBoundedShell(processProc, "processProc", processProcTimeoutSec, capProcessList,
       ProcessLogic.buildProcessRefreshScript())
+    refreshProcessPss(false)
+  }
+
+  function refreshProcessPss(force) {
+    if (!opened || processMemoryMode !== "pss") return
+    if (!force && Date.now() - lastProcessPssAt < processPssRefreshMs) return
+    if (runBoundedShell(processPssProc, "processPssProc", processPssTimeoutSec, capProcfs,
+      ProcessLogic.buildProcessPssScript()))
+      lastProcessPssAt = Date.now()
+  }
+
+  function parseProcessPss(raw) {
+    var next = ({})
+    var lines = String(raw || "").split("\n")
+    for (var index = 0; index < lines.length; index++) {
+      var tab = lines[index].indexOf("\t")
+      if (tab <= 0) continue
+      var kb = Number(lines[index].slice(tab + 1)) || 0
+      if (kb > 0) next[lines[index].slice(0, tab)] = kb
+    }
+    processPssByPid = next
+    // Rows are plain objects, so copy them for the view to see new values.
+    var updated = []
+    for (var procIndex = 0; procIndex < processes.length; procIndex++) {
+      var proc = processes[procIndex]
+      var pss = next[String(proc.pid)] || 0
+      updated.push(Object.assign({}, proc, {
+        pssKB: pss,
+        memoryKB: pss > 0 ? pss : proc.rssKB,
+        memoryCalculation: pss > 0 ? "pss" : "rss"
+      }))
+    }
+    processes.splice(0, processes.length)
+    for (var pushIndex = 0; pushIndex < updated.length; pushIndex++)
+      processes.push(updated[pushIndex])
+    processMetricsEpoch += 1
+    rebuildProcesses()
   }
 
   function refreshGpuDiscovery(force) {
@@ -1501,11 +1546,18 @@ Ui.Panel {
       var starttime = String(fields[5] || "").trim()
       if (!/^[0-9]+$/.test(starttime)) continue
       var rss = Number(fields[6]) || 0
-      var pss = Number(fields[7]) || 0
-      var username = clipPlain(String(fields[2] || "").trim(), 64)
-      var command = clipPlain(String(fields[8] || "").trim(), 128)
-      var fullCommand = clipPlain(fields.slice(9).join("\t").trim(), 512)
+      var pss = processPssByPid[key] || 0
+      var rawCommand = fields[7]
+      var rawArgs = fields[8]
       var proc = processRecordsByPid[key]
+      // Most rows are unchanged between refreshes: reuse their cleaned
+      // strings and display name instead of rebuilding them.
+      var sameText = proc && proc.rawCommand === rawCommand && proc.rawArgs === rawArgs
+      var username = sameText ? proc.username : clipPlain(String(fields[2] || "").trim(), 64)
+      var command = sameText ? proc.command : clipPlain(String(rawCommand || "").trim(), 128)
+      var fullCommand = sameText ? proc.fullCommand : clipPlain(String(rawArgs || "").trim(), 512)
+      var displayName = sameText ? proc.displayName : computeProcessDisplayName(command, fullCommand)
+      var sortName = sameText ? proc.sortName : displayName.toLowerCase()
       if (!proc) {
         proc = {
           pid: pid,
@@ -1518,7 +1570,11 @@ Ui.Panel {
           memoryKB: pss > 0 ? pss : rss,
           memoryCalculation: pss > 0 ? "pss" : "rss",
           command: command,
-          fullCommand: fullCommand
+          fullCommand: fullCommand,
+          displayName: displayName,
+          sortName: sortName,
+          rawCommand: rawCommand,
+          rawArgs: rawArgs
         }
         processRecordsByPid[key] = proc
       } else {
@@ -1532,6 +1588,10 @@ Ui.Panel {
         proc.memoryCalculation = pss > 0 ? "pss" : "rss"
         proc.command = command
         proc.fullCommand = fullCommand
+        proc.displayName = displayName
+        proc.sortName = sortName
+        proc.rawCommand = rawCommand
+        proc.rawArgs = rawArgs
       }
       nextProcesses.push({
         pid: proc.pid,
@@ -1544,7 +1604,9 @@ Ui.Panel {
         memoryKB: proc.memoryKB,
         memoryCalculation: proc.memoryCalculation,
         command: proc.command,
-        fullCommand: proc.fullCommand
+        fullCommand: proc.fullCommand,
+        displayName: proc.displayName,
+        sortName: proc.sortName
       })
     }
     for (var staleKey in processRecordsByPid) {
@@ -2455,25 +2517,24 @@ Ui.Panel {
     return processCpuPercent(process).toFixed(1) + "%"
   }
 
-  // `ps comm` is limited to 15 characters on Linux. Prefer the first token
-  // of the full command so process titles such as gpu-screen-recorder remain
-  // readable in the list.
+  // `ps comm` is limited to 15 characters on Linux. When it was cut short
+  // and the program's file name continues it, show the file name instead
+  // (gpu-screen-reco -> gpu-screen-recorder). Otherwise keep comm, which
+  // carries names such as "Isolated Web Co" that the binary path lacks.
+  function computeProcessDisplayName(command, fullCommand) {
+    var comm = String(command || "")
+    var token = String(fullCommand || "").trim().split(/\s+/)[0] || ""
+    if (token.indexOf("/") === 0) token = token.slice(token.lastIndexOf("/") + 1)
+    if (token.length > 1 && token[0] === "[" && token[token.length - 1] === "]") token = token.slice(1, -1)
+    if (!comm) return token || "unknown"
+    if (comm.length >= 15 && token.length > comm.length && token.indexOf(comm) === 0) return token
+    return comm
+  }
+
   function processDisplayName(process) {
-    var fullCommand = String(process && process.fullCommand || "").trim()
-    if (fullCommand) {
-      var name = fullCommand.split(/\s+/)[0]
-      // Only strip actual filesystem paths. Kernel worker names such as
-      // [kworker/R-kthrotld] contain a slash as part of their name.
-      if (name.indexOf("/") === 0) {
-        var slash = name.lastIndexOf("/")
-        if (slash >= 0) name = name.slice(slash + 1)
-      }
-      if (name.length > 1 && name[0] === "[" && name[name.length - 1] === "]") {
-        name = name.slice(1, -1)
-      }
-      if (name) return name
-    }
-    return String(process && process.command || "unknown")
+    if (!process) return "unknown"
+    if (process.displayName) return process.displayName
+    return computeProcessDisplayName(process.command, process.fullCommand)
   }
 
   function processTreeShortSuffix(process) {
@@ -2552,9 +2613,10 @@ Ui.Panel {
       var a
       var b
       if (key === "name") {
-        a = processDisplayName(left).toLowerCase()
-        b = processDisplayName(right).toLowerCase()
-        return ascending ? a.localeCompare(b) : b.localeCompare(a)
+        a = left.sortName || processDisplayName(left).toLowerCase()
+        b = right.sortName || processDisplayName(right).toLowerCase()
+        if (a === b) return ascending ? left.pid - right.pid : right.pid - left.pid
+        return (a < b) === ascending ? -1 : 1
       }
       a = key === "memory" ? processMemoryKB(left) : Number(key === "pid" ? left.pid : left.cpu) || 0
       b = key === "memory" ? processMemoryKB(right) : Number(key === "pid" ? right.pid : right.cpu) || 0
@@ -2573,7 +2635,7 @@ Ui.Panel {
       if (processFilter === "user" && process.username !== currentUser) continue
       if (processFilter === "system" && process.username === currentUser) continue
       if (search
-        && root.processDisplayName(process).toLowerCase().indexOf(search) === -1
+        && String(process.sortName || root.processDisplayName(process).toLowerCase()).indexOf(search) === -1
         && String(process.command || "").toLowerCase().indexOf(search) === -1
         && String(process.fullCommand || "").toLowerCase().indexOf(search) === -1
         && String(process.pid || "").indexOf(search) === -1) continue
@@ -2842,7 +2904,10 @@ Ui.Panel {
 
   onProcessSearchChanged: rebuildProcesses()
   onProcessFilterChanged: rebuildProcesses()
-  onProcessMemoryModeChanged: rebuildProcesses()
+  onProcessMemoryModeChanged: {
+    rebuildProcesses()
+    refreshProcessPss(true)
+  }
   onExpandedPidChanged: if (processListScrollLocked) scheduleProcessScrollRestore()
   onProcessTreePidChanged: if (processListScrollLocked) scheduleProcessScrollRestore()
   onDisplayedProcessListHeightChanged: if (processListScrollLocked) scheduleProcessScrollRestore()
@@ -2967,6 +3032,17 @@ Ui.Panel {
       onStreamFinished: {
         var accepted = root.collectorText(text, data, root.capProcessList, "processes")
         if (accepted !== null) root.parseProcesses(accepted)
+      }
+    }
+  }
+
+  Process {
+    id: processPssProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var accepted = root.collectorText(text, data, root.capProcfs, "process pss")
+        if (accepted !== null) root.parseProcessPss(accepted)
       }
     }
   }
