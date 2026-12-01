@@ -22,11 +22,11 @@ function formatRate(bytes) {
 
 function formatBarPercent(value) {
   if (value === undefined || value === null || !isFinite(Number(value)) || Number(value) < 0)
-    return "  …%"
+    return "…%"
   var n = Math.round(Number(value))
   if (n < 0) n = 0
   if (n > 999) n = 999
-  return String(n).padStart(3, " ") + "%"
+  return String(n) + "%"
 }
 
 function formatBarRate(bytes) {

@@ -76,18 +76,12 @@ Ui.Panel {
   property double lastIntelGpuTopAt: 0
   property double lastSensorsAt: 0
   property double lastNetworkProcessAt: 0
-  property double lastMetricsUpdatedAt: 0
   property int dashboardPollTick: 0
   property int gpuFdInfoPollTick: 0
   property bool processCpuWarmupPending: false
   readonly property int processProcTimeoutSec: 12
   readonly property int gpuFdInfoTimeoutSec: 8
   readonly property int intelGpuTopTimeoutSec: 10
-  readonly property string lastMetricsUpdatedLabel: {
-    if (!lastMetricsUpdatedAt) return ""
-    var ageSec = Math.max(0, Math.round((Date.now() - lastMetricsUpdatedAt) / 1000))
-    return "Updated " + ageSec + "s ago"
-  }
   property bool cpuInfoLoaded: false
   property bool cpuTopologyLoaded: false
   property var previousNetwork: null
@@ -234,10 +228,6 @@ Ui.Panel {
     : moduleDensity >= 1 ? 24 : 0
   readonly property bool moduleGraphUsesStrip: moduleGraphStripHeight > 0
   readonly property real usageUrgentThreshold: 90
-
-  function markMetricsUpdated() {
-    lastMetricsUpdatedAt = Date.now()
-  }
 
   function warnParseFailure(kind, detail) {
     console.warn("Vitals:", kind, detail || "")
@@ -1624,7 +1614,6 @@ Ui.Panel {
       processes.push(nextProcesses[pushIndex])
     processMetricsEpoch += 1
     rebuildProcessesFromRefresh()
-    markMetricsUpdated()
   }
 
   function parseMemory(raw) {
@@ -1643,7 +1632,6 @@ Ui.Panel {
     memoryHistory = trackMetricHistory() ? Model.append(memoryHistory, memoryUsage, historySize) : memoryHistory
     notifyTooltipRefresh()
     touchBarMetricSnapshot("memory")
-    markMetricsUpdated()
   }
 
   function parseCpu(raw) {
@@ -1663,7 +1651,6 @@ Ui.Panel {
     if (!cpuIncludeCores) {
       notifyTooltipRefresh()
       touchBarMetricSnapshot("cpu")
-      markMetricsUpdated()
       return
     }
 
@@ -1694,7 +1681,6 @@ Ui.Panel {
     previousCpuCores = nextPrevious
     notifyTooltipRefresh()
     touchBarMetricSnapshot("cpu")
-    markMetricsUpdated()
   }
 
   function parseUptime(raw) {
@@ -2333,7 +2319,6 @@ Ui.Panel {
       }
       intelGpuTopState = "ok"
       updateGpuMetric(bdf, { usage: displayGpuUsage(maxBusy, false) })
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("intel_gpu_top", error)
     }
@@ -2354,7 +2339,6 @@ Ui.Panel {
         }
         updateGpuMetric(bdf, metric)
       }
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("nvidia-smi", error)
     }
@@ -2464,7 +2448,6 @@ Ui.Panel {
       }
       processGpuMetricsByPid = nextProcessMetrics
       previousGpuEnginesByPid = nextPreviousPid
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("gpu fdinfo", error)
     }
@@ -2493,7 +2476,6 @@ Ui.Panel {
         next[pid] = Object.assign({}, next[pid] || {}, { vramUsedBytes: usedMiB * 1048576 })
       }
       processGpuMetricsByPid = next
-      markMetricsUpdated()
     } catch (error) {
       warnParseFailure("nvidia-smi processes", error)
     }
@@ -3386,13 +3368,6 @@ Ui.Panel {
               font.family: Style.font.family
               font.pixelSize: Style.font.bodySmall
             }
-            Text {
-              visible: root.lastMetricsUpdatedLabel !== ""
-              text: root.lastMetricsUpdatedLabel
-              color: root.mutedText
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
           }
 
           Ui.Button {
@@ -3430,8 +3405,7 @@ Ui.Panel {
             }
           }
           Ui.Button {
-            text: "↻"
-            fontSize: Style.font.title
+            iconText: "󰑐"
             tooltipText: "Refresh now"
             onClicked: root.refreshNow()
           }
