@@ -74,7 +74,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 | | Hover CPU / memory column header | Shows a switch: CPU per machine or per core, memory RSS or PSS |
 | | Expand a process | Terminate, force kill, or show its process tree |
 | | Middle- / right-click tile | Shortcuts for pin and graph (storage: mount list) |
-| | Click **−** / **+** | Slow down or speed up polling |
+| | Click the interval (e.g. **0.5 s ▾**) | Choose how often the dashboard updates |
 | | Click **↻** | Refresh now |
 
 Process list, GPU switching, and layout split follow the original plugin.

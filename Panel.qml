@@ -1344,8 +1344,22 @@ Ui.Panel {
     persistSettings({ pollIntervalMs: interval })
   }
 
-  function pollIntervalLabel() {
-    return String(pollInterval).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " ms"
+  readonly property var pollIntervalChoices: [500, 1000, 2000, 3000, 5000, 10000, 15000]
+
+  function pollIntervalShortLabel(ms) {
+    var seconds = Number(ms) / 1000
+    return (seconds < 1 ? seconds.toFixed(1) : String(Math.round(seconds * 10) / 10)) + " s"
+  }
+
+  // "Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz" -> "Intel Core i9-14900K".
+  function cpuModelShort() {
+    return String(cpuModel || "")
+      .replace(/\((R|TM|tm|r)\)/g, "")
+      .replace(/\s+CPU\b/g, "")
+      .replace(/\s*@\s*[0-9.]+\s*GHz/i, "")
+      .replace(/\s+\d+-Core Processor$/i, "")
+      .replace(/\s+/g, " ")
+      .trim()
   }
 
   function toggleModule(moduleName) {
@@ -3535,20 +3549,21 @@ Ui.Panel {
           ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
+            // Context, not data: the tiles below carry the readings, so
+            // the CPU model and uptime stay small.
             Text {
               Layout.fillWidth: true
-              text: root.cpuModel || "Vitals"
+              text: root.cpuModelShort() || "Vitals"
               color: root.barForeground
               font.family: Style.font.family
-              font.pixelSize: Style.font.subtitle
-              font.weight: Font.DemiBold
+              font.pixelSize: Style.font.bodySmall
               elide: Text.ElideRight
             }
             Text {
               text: root.uptime || "Collecting system data…"
               color: root.mutedText
               font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
+              font.pixelSize: Style.font.caption
             }
           }
 
@@ -3559,31 +3574,47 @@ Ui.Panel {
             tooltipText: "Switch monitored GPU"
             onClicked: root.cycleGpu()
           }
-          RowLayout {
-            spacing: 0
-            Ui.Button {
-              text: "−"
-              fontSize: Style.font.body
-              horizontalPadding: Style.spacing.xs
-              tooltipText: "Reduce polling interval by 500 ms"
-              enabled: root.pollInterval > 500
-              onClicked: root.setPollInterval(root.pollInterval - 500)
-            }
-            Text {
-              text: root.pollIntervalLabel()
-              color: root.mutedText
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-              horizontalAlignment: Text.AlignHCenter
-              Layout.preferredWidth: Style.space(66)
-            }
-            Ui.Button {
-              text: "+"
-              fontSize: Style.font.body
-              horizontalPadding: Style.spacing.xs
-              tooltipText: "Increase polling interval by 500 ms"
-              enabled: root.pollInterval < 15000
-              onClicked: root.setPollInterval(root.pollInterval + 500)
+          Ui.Button {
+            id: pollButton
+            text: root.pollIntervalShortLabel(root.pollInterval) + " ▾"
+            fontSize: Style.font.caption
+            foreground: root.mutedText
+            selected: pollMenu.opened
+            tooltipText: "Update interval"
+            onClicked: pollMenu.opened ? pollMenu.close() : pollMenu.open()
+
+            Popup {
+              id: pollMenu
+              parent: pollButton
+              x: pollButton.width - width
+              y: pollButton.height + Style.spacing.xxs
+              width: Style.space(96)
+              padding: Style.spacing.xxs
+              modal: false
+              focus: true
+              closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+              background: Ui.BorderSurface {
+                color: Color.background
+                borderSpec: Border.flat(Util.alpha(root.barForeground, 0.2), 1)
+                radius: Style.cornerRadius
+              }
+              contentItem: Column {
+                Repeater {
+                  model: root.pollIntervalChoices
+                  Ui.Button {
+                    required property var modelData
+                    width: pollMenu.availableWidth
+                    leftAlign: true
+                    text: root.pollIntervalShortLabel(modelData)
+                    fontSize: Style.font.caption
+                    selected: root.pollInterval === modelData
+                    onClicked: {
+                      root.setPollInterval(modelData)
+                      pollMenu.close()
+                    }
+                  }
+                }
+              }
             }
           }
           Ui.Button {
