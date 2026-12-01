@@ -41,8 +41,6 @@ ColumnLayout {
     signal switchClicked()
     Layout.fillHeight: true
 
-    HoverHandler { id: headerHover }
-
     TextMetrics { id: plainMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: header.label }
     TextMetrics { id: boldMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: header.label }
     TextMetrics { id: altBoldMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: header.altLabel }
@@ -58,6 +56,10 @@ ColumnLayout {
       anchors.leftMargin: header.alignLeft ? -header.padX : 0
       anchors.rightMargin: header.alignLeft ? 0 : -header.padX
       spacing: 0
+
+      // On the row, not the column: the switch can sit left of a narrow
+      // column and must stay up while the pointer is on it.
+      HoverHandler { id: headerHover }
 
       Ui.Button {
         visible: header.hasSwitch
@@ -304,6 +306,7 @@ ColumnLayout {
               sortKey: "cpu"
               switchTooltip: root.processCpuScale === "core" ? "Show as share of whole machine" : "Show as share of one core"
               onSwitchClicked: root.toggleProcessCpuScale()
+              Layout.leftMargin: root.processColumnGutter
               Layout.preferredWidth: root.processColumnCpuWidth
               Layout.maximumWidth: root.processColumnCpuWidth
             }
@@ -312,6 +315,7 @@ ColumnLayout {
               panel: root
               label: "GPU"
               sortKey: "gpu"
+              Layout.leftMargin: root.processColumnGutter
               Layout.preferredWidth: root.processColumnGpuWidth
               Layout.maximumWidth: root.processColumnGpuWidth
             }
@@ -323,6 +327,7 @@ ColumnLayout {
               sortKey: "memory"
               switchTooltip: root.processMemoryMode === "rss" ? "Show PSS: shared memory split between processes" : "Show RSS: all resident memory"
               onSwitchClicked: root.cycleProcessMemoryMode()
+              Layout.leftMargin: root.processColumnGutter
               Layout.preferredWidth: root.processColumnMemWidth
               Layout.maximumWidth: root.processColumnMemWidth
             }
@@ -331,7 +336,7 @@ ColumnLayout {
               panel: root
               label: "PID"
               sortKey: "pid"
-              Layout.leftMargin: root.processColumnPidGap
+              Layout.leftMargin: root.processColumnGutter
               Layout.preferredWidth: root.processColumnPidWidth
               Layout.maximumWidth: root.processColumnPidWidth
             }
@@ -431,6 +436,7 @@ ColumnLayout {
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
+                    Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnCpuWidth
                   }
                   Text {
@@ -439,6 +445,7 @@ ColumnLayout {
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
+                    Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnGpuWidth
                   }
                   Text {
@@ -448,15 +455,16 @@ ColumnLayout {
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
+                    Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnMemWidth
                   }
                   Text {
                     text: processRow.isGroup ? "" : String(processRow.proc.pid || "")
-                    Layout.leftMargin: root.processColumnPidGap
-                    color: root.mutedText
+                                        color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
+                    Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnPidWidth
                   }
                 }
@@ -576,6 +584,7 @@ ColumnLayout {
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnCpuWidth
                     }
                     Text {
@@ -584,6 +593,7 @@ ColumnLayout {
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnGpuWidth
                     }
                     Text {
@@ -592,15 +602,16 @@ ColumnLayout {
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnMemWidth
                     }
                     Text {
                       text: String(memberRow.modelData.pid || "")
-                      Layout.leftMargin: root.processColumnPidGap
-                      color: root.mutedText
+                                            color: root.mutedText
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnPidWidth
                     }
                     Ui.Button {

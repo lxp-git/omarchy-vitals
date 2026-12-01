@@ -674,6 +674,7 @@ ColumnLayout {
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
                   horizontalAlignment: Text.AlignRight
+                  Layout.leftMargin: root.processColumnGutter
                   Layout.preferredWidth: root.processColumnCpuWidth
                 }
                 Text {
@@ -683,6 +684,7 @@ ColumnLayout {
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
                   horizontalAlignment: Text.AlignRight
+                  Layout.leftMargin: root.processColumnGutter
                   Layout.preferredWidth: root.processColumnMemWidth
                 }
                 Text {
@@ -692,6 +694,7 @@ ColumnLayout {
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
                   horizontalAlignment: Text.AlignRight
+                  Layout.leftMargin: root.processColumnGutter
                   Layout.preferredWidth: root.processColumnPidWidth
                 }
               }
@@ -731,6 +734,7 @@ ColumnLayout {
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnCpuWidth
                     }
                     Text {
@@ -739,6 +743,7 @@ ColumnLayout {
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnMemWidth
                     }
                     Text {
@@ -747,6 +752,7 @@ ColumnLayout {
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
+                      Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnPidWidth
                     }
                   }

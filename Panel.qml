@@ -196,13 +196,20 @@ Ui.Panel {
   readonly property int processRowContentHeight: Style.space(28)
   readonly property int processRowStride: processRowContentHeight + Style.spacing.xs
   readonly property int defaultProcessListHeight: (Style.space(38) + Style.spacing.xs) * 5 - Style.spacing.xs + moduleGridHeightSavedForList
-  readonly property int processColumnCpuWidth: Style.space(64)
-  readonly property int processColumnMemWidth: Style.space(80)
-  readonly property int processColumnGpuWidth: Style.space(44)
+  // Number columns are sized for the widest value they are expected to
+  // show (a fixed sample, never the live rows, so nothing shifts as values
+  // change) and separated by one gutter, so the space between columns reads
+  // as even. A rare wider value spills left into the gutter.
+  readonly property string processCpuSample: processCpuScale === "core"
+    ? (Math.max(1, processCoreCount) * 100).toFixed(1) + "%" : "100.0%"
+  readonly property int processColumnCpuWidth: Math.ceil(cpuColumnMetrics.advanceWidth) + 1
+  readonly property int processColumnMemWidth: Math.ceil(memColumnMetrics.advanceWidth) + 1
+  readonly property int processColumnGpuWidth: Math.ceil(gpuColumnMetrics.advanceWidth) + 1
   readonly property int processFilterControlHeight: Style.space(16)
-  readonly property int processColumnPidWidth: Style.space(44)
-  // Extra gap before PID so memory and PID values do not read as one.
-  readonly property int processColumnPidGap: Style.space(10)
+  readonly property int processColumnPidWidth: Math.ceil(pidColumnMetrics.advanceWidth) + 1
+  readonly property int processColumnGap: Style.space(14)
+  // The gap as a left margin, on top of the row's own item spacing.
+  readonly property int processColumnGutter: Math.max(0, processColumnGap - Style.spacing.sm)
   // Wide enough for the jump-to-top/bottom buttons, which sit at the ends
   // of the scrollbar track instead of over the PID column.
   readonly property int processListScrollGutter: Style.space(24)
@@ -3203,6 +3210,11 @@ Ui.Panel {
     refreshNow()
   }
   Component.onDestruction: root.stopAllMonitorProcs()
+
+  TextMetrics { id: cpuColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: root.processCpuSample }
+  TextMetrics { id: gpuColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: "100%" }
+  TextMetrics { id: memColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: "≈1023 MiB" }
+  TextMetrics { id: pidColumnMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: "4194304" }
 
   Timer {
     interval: root.pollInterval
