@@ -198,6 +198,8 @@ Ui.Panel {
   readonly property int defaultProcessListHeight: (Style.space(38) + Style.spacing.xs) * 5 - Style.spacing.xs + moduleGridHeightSavedForList
   readonly property int processColumnCpuWidth: Style.space(64)
   readonly property int processColumnMemWidth: Style.space(80)
+  readonly property int processColumnGpuWidth: Style.space(44)
+  readonly property int processFilterControlHeight: Style.space(16)
   // Width kept at the start of the CPU and memory headers for their unit
   // switch, which appears on hover.
   readonly property int processHeaderSwitchWidth: Style.space(14)
@@ -720,7 +722,7 @@ Ui.Panel {
   readonly property string storageMount: String(setting("storageMount", "/") || "/").trim().replace(/\/+$/, "") || "/"
   readonly property string defaultProcessSort: {
     var sort = String(setting("processSort", "memory"))
-    return sort === "name" || sort === "cpu" || sort === "memory" || sort === "pid" ? sort : "memory"
+    return sort === "name" || sort === "cpu" || sort === "gpu" || sort === "memory" || sort === "pid" ? sort : "memory"
   }
   readonly property int pollInterval: {
     var configured = Number(setting("pollIntervalMs", 3000))
@@ -2313,7 +2315,10 @@ Ui.Panel {
     }
     if (String(selected.vendor) === "NVIDIA") {
       runBounded(nvidiaProc, "nvidiaProc", 6, capSmall, ["/usr/bin/nvidia-smi", "--query-gpu=pci.bus_id,utilization.gpu,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])
-      runBounded(nvidiaProcessProc, "nvidiaProcessProc", 6, capProcfs, ["/usr/bin/nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
+      // Per-process GPU use (graphics and compute) for the process list;
+      // only needed while the dashboard is open.
+      if (opened)
+        runBounded(nvidiaProcessProc, "nvidiaProcessProc", 6, capProcfs, ["/usr/bin/nvidia-smi", "pmon", "-c", "1", "-s", "um"])
       return
     }
     if (String(selected.vendor) === "AMD" && isFixedPciBdf(selectedGpuBdf)) {
@@ -2505,23 +2510,66 @@ Ui.Panel {
     return details.join(" · ")
   }
 
+  // Parses `nvidia-smi pmon -s um`: a "# gpu pid type sm mem ... fb ..."
+  // header, a units line, then one row per process using the GPU. Columns
+  // vary by driver version, so they are found by name. "-" means no sample.
   function parseNvidiaProcesses(raw) {
     try {
-      var next = Object.assign({}, processGpuMetricsByPid)
-      var lines = String(raw || "").trim().split("\n")
+      var next = ({})
+      var lines = String(raw || "").split("\n")
+      var columns = null
       for (var index = 0; index < lines.length; index++) {
-        var values = lines[index].split(",")
-        if (values.length < 2) continue
-        var pid = String(Number(values[0].trim()) || "")
-        var usedMiB = Number(values[1].trim())
-        if (!pid || !isFinite(usedMiB)) continue
-        next[pid] = Object.assign({}, next[pid] || {}, { vramUsedBytes: usedMiB * 1048576 })
+        var line = lines[index].trim()
+        if (!line) continue
+        if (line[0] === "#") {
+          if (!columns) {
+            var names = line.slice(1).trim().split(/\s+/)
+            if (names.indexOf("pid") >= 0) columns = names
+          }
+          continue
+        }
+        if (!columns) continue
+        var values = line.split(/\s+/)
+        var pid = String(Number(values[columns.indexOf("pid")]) || "")
+        if (!pid) continue
+        var smIndex = columns.indexOf("sm")
+        var fbIndex = columns.indexOf("fb")
+        var sm = smIndex >= 0 ? Number(values[smIndex]) : NaN
+        var fbMiB = fbIndex >= 0 ? Number(values[fbIndex]) : NaN
+        next[pid] = {
+          usage: isFinite(sm) ? sm : 0,
+          vramUsedBytes: isFinite(fbMiB) ? fbMiB * 1048576 : 0
+        }
       }
       processGpuMetricsByPid = next
     } catch (error) {
-      warnParseFailure("nvidia-smi processes", error)
+      warnParseFailure("nvidia-smi pmon", error)
     }
   }
+
+  // GPU use per process row (groups add up their members). Usage is a
+  // share of the whole GPU; -1 means the process is not using the GPU.
+  function processGpuUsage(process) {
+    if (!process) return -1
+    if (process.isGroup) return process.gpuUsage
+    var metric = processGpuMetricsByPid[String(process.pid)]
+    return metric && metric.usage >= 0 ? metric.usage : -1
+  }
+
+  function processGpuMemoryBytes(process) {
+    if (!process) return 0
+    if (process.isGroup) return process.gpuMemoryBytes
+    var metric = processGpuMetricsByPid[String(process.pid)]
+    if (!metric) return 0
+    return metric.vramUsedBytes > 0 ? metric.vramUsedBytes : Math.max(0, Number(metric.sharedMemoryBytes) || 0)
+  }
+
+  function processGpuLabel(process) {
+    var usage = processGpuUsage(process)
+    if (usage < 0) return processGpuMemoryBytes(process) > 0 ? "0%" : ""
+    return Math.round(usage) + "%"
+  }
+
   function processMemoryKB(process) {
     if (!process) return 0
     if (process.isGroup)
@@ -2674,6 +2722,17 @@ Ui.Panel {
         b = right.sortName || processDisplayName(right).toLowerCase()
         if (a === b) return ascending ? left.pid - right.pid : right.pid - left.pid
         return (a < b) === ascending ? -1 : 1
+      }
+      if (key === "gpu") {
+        // Usage first; video memory breaks ties, so GPU users rank above
+        // processes that are not using it at all.
+        a = processGpuUsage(left)
+        b = processGpuUsage(right)
+        if (a === b) {
+          a = processGpuMemoryBytes(left)
+          b = processGpuMemoryBytes(right)
+        }
+        return ascending ? a - b : b - a
       }
       a = key === "memory" ? processMemoryKB(left) : Number(key === "pid" ? (left.sortPid || left.pid) : left.cpu) || 0
       b = key === "memory" ? processMemoryKB(right) : Number(key === "pid" ? (right.sortPid || right.pid) : right.cpu) || 0
@@ -2845,6 +2904,8 @@ Ui.Panel {
       var pss = 0
       var pssComplete = true
       var minPid = 0
+      var gpuUsage = -1
+      var gpuMemoryBytes = 0
       for (var memberIndex = 0; memberIndex < members.length; memberIndex++) {
         var member = members[memberIndex]
         var memberCpu = Number(member.cpu) || 0
@@ -2858,6 +2919,9 @@ Ui.Panel {
         if (member.pssKB > 0) pss += member.pssKB
         else pssComplete = false
         if (!minPid || member.pid < minPid) minPid = member.pid
+        var memberGpu = processGpuUsage(member)
+        if (memberGpu >= 0) gpuUsage = Math.max(0, gpuUsage) + memberGpu
+        gpuMemoryBytes += processGpuMemoryBytes(member)
       }
       var name = order[orderIndex]
       result.push({
@@ -2875,6 +2939,8 @@ Ui.Panel {
         cpuMax: cpuMax,
         rssKB: rss,
         memoryEstimateKB: privateKB + sharedMax,
+        gpuUsage: gpuUsage,
+        gpuMemoryBytes: gpuMemoryBytes,
         pssKB: pssComplete ? pss : 0
       })
     }

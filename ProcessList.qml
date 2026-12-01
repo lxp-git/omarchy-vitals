@@ -120,8 +120,10 @@ ColumnLayout {
               onClicked: root.setProcessGroupByName(!root.processGroupByName)
             }
           }
+          // Filter buttons and the switch share one height so the row
+          // lines up.
           Ui.ToggleSwitch {
-            trackHeight: Style.space(14)
+            trackHeight: root.processFilterControlHeight
             cursorRing: false
             checked: root.processGroupByName
             onToggled: root.setProcessGroupByName(!root.processGroupByName)
@@ -139,6 +141,8 @@ ColumnLayout {
               required property var modelData
               text: modelData[0]
               fontSize: Style.font.caption
+              verticalPadding: 0
+              Layout.preferredHeight: root.processFilterControlHeight
               selected: root.processFilter === modelData[1]
               onClicked: root.processFilter = modelData[1]
             }
@@ -234,6 +238,23 @@ ColumnLayout {
                 tooltipText: root.processCpuScale === "core" ? "Sort by CPU (share of one core)" : "Sort by CPU (share of whole machine)"
                 onClicked: root.toggleProcessSort("cpu")
                 onRightClicked: root.toggleProcessCpuScale()
+              }
+            }
+
+            Item {
+              Layout.preferredWidth: root.processColumnGpuWidth
+              Layout.maximumWidth: root.processColumnGpuWidth
+              Layout.fillHeight: true
+              Ui.Button {
+                width: parent.width
+                height: parent.height
+                text: root.sortLabel("GPU", "gpu")
+                fontSize: Style.font.caption
+                horizontalPadding: root.processHeaderPadX
+                verticalPadding: root.processHeaderPadY
+                selected: root.processSort === "gpu"
+                tooltipText: "Sort by GPU (share of the GPU)"
+                onClicked: root.toggleProcessSort("gpu")
               }
             }
 
@@ -392,7 +413,16 @@ ColumnLayout {
                     Layout.preferredWidth: root.processColumnCpuWidth
                   }
                   Text {
+                    text: root.processGpuLabel(processRow.proc)
+                    color: root.usageIsUrgent(root.processGpuUsage(processRow.proc)) ? Color.urgent : root.barForeground
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    horizontalAlignment: Text.AlignRight
+                    Layout.preferredWidth: root.processColumnGpuWidth
+                  }
+                  Text {
                     text: root.processMemoryText(processRow.proc)
+
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -526,6 +556,14 @@ ColumnLayout {
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
                       Layout.preferredWidth: root.processColumnCpuWidth
+                    }
+                    Text {
+                      text: root.processGpuLabel(memberRow.modelData)
+                      color: root.barForeground
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      horizontalAlignment: Text.AlignRight
+                      Layout.preferredWidth: root.processColumnGpuWidth
                     }
                     Text {
                       text: Model.formatMemory(root.processMemoryKB(memberRow.modelData))
