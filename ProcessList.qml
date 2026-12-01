@@ -27,6 +27,9 @@ ColumnLayout {
     property string label: ""
     property string sortKey: ""
     property string switchTooltip: ""
+    // The label the switch flips to. Room is kept for the wider of the two
+    // so ⇄ stays under the pointer when the label changes width.
+    property string altLabel: ""
     property bool alignLeft: false
     readonly property bool hasSwitch: switchTooltip !== ""
     readonly property bool sorted: panel.processSort === sortKey
@@ -41,6 +44,7 @@ ColumnLayout {
 
     TextMetrics { id: plainMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: header.label }
     TextMetrics { id: boldMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: header.label }
+    TextMetrics { id: altBoldMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: header.altLabel }
     TextMetrics { id: upMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: "↑" }
     TextMetrics { id: downMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: "↓" }
 
@@ -67,6 +71,11 @@ ColumnLayout {
         foreground: header.panel.mutedText
         tooltipText: header.switchTooltip
         onClicked: header.switchClicked()
+      }
+      Item {
+        visible: header.hasSwitch
+        width: Style.spacing.xxs + Math.max(0, Math.ceil(altBoldMetrics.advanceWidth) - Math.ceil(boldMetrics.advanceWidth))
+        height: 1
       }
       Ui.Button {
         id: sortButton
@@ -289,6 +298,7 @@ ColumnLayout {
             SortHeader {
               panel: root
               label: root.processCpuScale === "core" ? "CORE" : "CPU"
+              altLabel: root.processCpuScale === "core" ? "CPU" : "CORE"
               sortKey: "cpu"
               switchTooltip: root.processCpuScale === "core" ? "Show as share of whole machine" : "Show as share of one core"
               onSwitchClicked: root.toggleProcessCpuScale()
@@ -307,6 +317,7 @@ ColumnLayout {
             SortHeader {
               panel: root
               label: root.processMemoryMode === "rss" ? "RSS" : "PSS"
+              altLabel: root.processMemoryMode === "rss" ? "PSS" : "RSS"
               sortKey: "memory"
               switchTooltip: root.processMemoryMode === "rss" ? "Show PSS: shared memory split between processes" : "Show RSS: all resident memory"
               onSwitchClicked: root.cycleProcessMemoryMode()
