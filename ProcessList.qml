@@ -28,21 +28,24 @@ ColumnLayout {
 
   // Memory cell: the number and its unit are separate, with the unit in a
   // fixed slot, so numbers line up down the column whether the unit is
-  // "B" or "MiB".
+  // "B" or "MiB". No memory (kernel threads have none of their own) shows
+  // the same dimmed dash as an unused GPU, in the digits' place.
   component MemoryCell: Item {
     id: memoryCell
     property var panel
     property string value: ""
-    readonly property int split: value.lastIndexOf(" ")
+    property bool empty: false
+    readonly property int split: empty ? -1 : value.lastIndexOf(" ")
     implicitHeight: memoryNumber.implicitHeight
     TextMetrics { id: unitMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: " MiB" }
     Text {
       id: memoryNumber
       anchors.right: memoryUnit.left
       anchors.verticalCenter: parent.verticalCenter
-      text: memoryCell.split < 0 ? memoryCell.value : memoryCell.value.slice(0, memoryCell.split)
+      text: memoryCell.empty ? "–" : memoryCell.split < 0 ? memoryCell.value : memoryCell.value.slice(0, memoryCell.split)
       textFormat: Text.PlainText
-      color: memoryCell.panel.mutedText
+      opacity: memoryCell.empty ? 0.35 : 1
+      color: memoryCell.empty ? memoryCell.panel.barForeground : memoryCell.panel.mutedText
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
     }
@@ -498,12 +501,15 @@ ColumnLayout {
                   MemoryCell {
                     panel: root
                     value: root.processMemoryText(processRow.proc)
+                    empty: root.processMemoryKB(processRow.proc) <= 0
                     Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnMemWidth
                   }
                   Text {
-                    text: processRow.isGroup ? "" : String(processRow.proc.pid || "")
-                    color: root.mutedText
+                    // A group has no single PID; dash it like other empty cells.
+                    text: processRow.isGroup ? "–" : String(processRow.proc.pid || "")
+                    opacity: processRow.isGroup ? 0.35 : 1
+                    color: processRow.isGroup ? root.barForeground : root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
@@ -639,6 +645,7 @@ ColumnLayout {
                     MemoryCell {
                       panel: root
                       value: Model.formatMemory(root.processMemoryKB(memberRow.modelData))
+                      empty: root.processMemoryKB(memberRow.modelData) <= 0
                       Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnMemWidth
                     }
