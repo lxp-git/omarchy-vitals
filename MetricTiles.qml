@@ -67,6 +67,13 @@ ColumnLayout {
               readonly property var secondaryHistory: modelData === "network" ? root.txHistory
                 : modelData === "disk" ? root.writeHistory : []
               readonly property string moduleTooltip: root.moduleTileTooltip(tile.modelData)
+              // Room under the stacked text for the graph strip. Where a
+              // usage bar also needs the bottom (GPU), the strip gets
+              // shorter instead of running into the text.
+              readonly property real stripRoom: (tile.modelData === "gpu" && tileBar.visible ? tileBar.y - Style.spacing.xxs : tile.height)
+                - (tileText.y + tileText.implicitHeight) - Style.spacing.xxs
+              readonly property real stripHeight: root.modulesDense ? root.moduleGraphStripHeight
+                : Math.max(6, Math.min(root.moduleGraphStripHeight, stripRoom))
 
               Text {
                 anchors.top: parent.top
@@ -112,12 +119,14 @@ ColumnLayout {
                 id: tileGraphStrip
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: parent.top
-                height: root.moduleGraphUsesStrip ? root.moduleGraphStripHeight : undefined
-                anchors.bottom: root.moduleGraphUsesStrip ? undefined
-                  : (tile.modelData === "gpu" && tileBar.visible ? tileBar.top : parent.bottom)
-                anchors.bottomMargin: root.moduleGraphUsesStrip ? 0
-                  : (tile.modelData === "gpu" && tileBar.visible ? Style.spacing.xxs : 0)
+                // As a strip it sits at the bottom of the tile, under the
+                // text, so the label stays top-left whether or not the tile
+                // has a graph. On the roomy layout it fills the tile behind
+                // the text.
+                anchors.top: root.moduleGraphUsesStrip ? undefined : parent.top
+                height: root.moduleGraphUsesStrip ? tile.stripHeight : undefined
+                anchors.bottom: tile.modelData === "gpu" && tileBar.visible ? tileBar.top : parent.bottom
+                anchors.bottomMargin: tile.modelData === "gpu" && tileBar.visible ? Style.spacing.xxs : 0
                 visible: tile.graphVisible && !root.modulesLine
                 opacity: root.modulesPico ? 0.62 : root.modulesNano ? 0.64 : root.modulesMicro ? 0.66
                   : root.modulesMinimal ? 0.68 : root.modulesDense ? 0.72 : root.modulesCompact ? 0.62 : 0.58
@@ -173,8 +182,10 @@ ColumnLayout {
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: Style.spacing.xxs
                 anchors.rightMargin: Style.spacing.xxs
-                anchors.topMargin: tile.graphVisible ? root.moduleGraphStripHeight + 1 : Style.spacing.xxs
-                anchors.bottomMargin: Style.spacing.xxs
+                // Strip room is kept under the text in every tile, graph or
+                // not, so labels share a line across the grid.
+                anchors.topMargin: Style.spacing.xxs
+                anchors.bottomMargin: Style.spacing.xxs + root.moduleGraphStripHeight
                 z: 2
 
                 Text {
@@ -202,10 +213,8 @@ ColumnLayout {
                   ? tileBar.top : parent.bottom
                 anchors.leftMargin: root.modulesNano ? 4 : root.modulesMicro ? Style.spacing.xxs : Style.spacing.xs
                 anchors.rightMargin: root.modulesNano ? Style.spacing.xxs : root.modulesMicro ? Style.spacing.xxs : Style.spacing.xs
-                anchors.topMargin: tile.graphVisible
-                  ? root.moduleGraphStripHeight + (root.modulesNano ? 0 : root.modulesMicro ? 1 : Style.spacing.xxs)
-                  : Style.spacing.xxs
-                anchors.bottomMargin: Style.spacing.xxs
+                anchors.topMargin: Style.spacing.xxs
+                anchors.bottomMargin: Style.spacing.xxs + root.moduleGraphStripHeight
                 spacing: root.modulesNano ? 2 : root.modulesMicro ? Style.spacing.xxs : Style.spacing.xs
                 z: 2
 
@@ -249,6 +258,7 @@ ColumnLayout {
               }
 
               ColumnLayout {
+                id: tileText
                 visible: !root.modulesDense
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -257,9 +267,7 @@ ColumnLayout {
                   ? tileBar.top : parent.bottom
                 anchors.leftMargin: root.modulesCompact ? Style.spacing.sm : Style.spacing.sm
                 anchors.rightMargin: root.modulesCompact ? Style.spacing.sm : Style.spacing.sm
-                anchors.topMargin: tile.graphVisible && root.moduleGraphUsesStrip
-                  ? root.moduleGraphStripHeight + Style.spacing.xxs
-                  : Style.spacing.sm
+                anchors.topMargin: Style.spacing.sm
                 anchors.bottomMargin: tile.modelData === "storage" || tile.modelData === "gpu"
                   ? Style.space(16) : Style.spacing.sm
                 spacing: root.modulesCompact ? 1 : 1
@@ -306,6 +314,10 @@ ColumnLayout {
                   elide: Text.ElideRight
                   Layout.fillWidth: true
                 }
+                // Keep the text packed under the label instead of spreading
+                // down the tile, so labels sit on one line across tiles and
+                // the bottom stays free for the graph strip.
+                Item { visible: root.moduleGraphUsesStrip || !tile.graphVisible; Layout.fillHeight: true }
               }
 
               MouseArea {

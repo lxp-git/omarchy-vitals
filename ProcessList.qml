@@ -12,6 +12,53 @@ ColumnLayout {
   property alias searchInput: processSearchInput
   property alias listView: processList
 
+  // GPU cell: a dimmed dash when the process does not use the GPU, so the
+  // column still reads as a column instead of a hole in the row.
+  component GpuCell: Text {
+    property var panel
+    property string label: ""
+    property bool urgent: false
+    text: label !== "" ? label : "–"
+    color: urgent ? Color.urgent : panel.barForeground
+    opacity: label !== "" ? 1 : 0.35
+    font.family: Style.font.family
+    font.pixelSize: Style.font.caption
+    horizontalAlignment: Text.AlignRight
+  }
+
+  // Memory cell: the number and its unit are separate, with the unit in a
+  // fixed slot, so numbers line up down the column whether the unit is
+  // "B" or "MiB".
+  component MemoryCell: Item {
+    id: memoryCell
+    property var panel
+    property string value: ""
+    readonly property int split: value.lastIndexOf(" ")
+    implicitHeight: memoryNumber.implicitHeight
+    TextMetrics { id: unitMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: " MiB" }
+    Text {
+      id: memoryNumber
+      anchors.right: memoryUnit.left
+      anchors.verticalCenter: parent.verticalCenter
+      text: memoryCell.split < 0 ? memoryCell.value : memoryCell.value.slice(0, memoryCell.split)
+      textFormat: Text.PlainText
+      color: memoryCell.panel.mutedText
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+    }
+    Text {
+      id: memoryUnit
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.ceil(unitMetrics.advanceWidth)
+      text: memoryCell.split < 0 ? "" : memoryCell.value.slice(memoryCell.split)
+      textFormat: Text.PlainText
+      color: memoryCell.panel.mutedText
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+    }
+  }
+
   // Column header that sorts the list. The label never changes and never
   // moves: number columns keep it flush with the right edge of their values,
   // NAME with the left edge. The sort arrow sits on the label's inner side
@@ -439,28 +486,22 @@ ColumnLayout {
                     Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnCpuWidth
                   }
-                  Text {
-                    text: root.processGpuLabel(processRow.proc)
-                    color: root.usageIsUrgent(root.processGpuUsage(processRow.proc)) ? Color.urgent : root.barForeground
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
-                    horizontalAlignment: Text.AlignRight
+                  GpuCell {
+                    panel: root
+                    label: root.processGpuLabel(processRow.proc)
+                    urgent: root.usageIsUrgent(root.processGpuUsage(processRow.proc))
                     Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnGpuWidth
                   }
-                  Text {
-                    text: root.processMemoryText(processRow.proc)
-
-                    color: root.mutedText
-                    font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
-                    horizontalAlignment: Text.AlignRight
+                  MemoryCell {
+                    panel: root
+                    value: root.processMemoryText(processRow.proc)
                     Layout.leftMargin: root.processColumnGutter
                     Layout.preferredWidth: root.processColumnMemWidth
                   }
                   Text {
                     text: processRow.isGroup ? "" : String(processRow.proc.pid || "")
-                                        color: root.mutedText
+                    color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
@@ -587,21 +628,15 @@ ColumnLayout {
                       Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnCpuWidth
                     }
-                    Text {
-                      text: root.processGpuLabel(memberRow.modelData)
-                      color: root.barForeground
-                      font.family: Style.font.family
-                      font.pixelSize: Style.font.caption
-                      horizontalAlignment: Text.AlignRight
+                    GpuCell {
+                      panel: root
+                      label: root.processGpuLabel(memberRow.modelData)
                       Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnGpuWidth
                     }
-                    Text {
-                      text: Model.formatMemory(root.processMemoryKB(memberRow.modelData))
-                      color: root.mutedText
-                      font.family: Style.font.family
-                      font.pixelSize: Style.font.caption
-                      horizontalAlignment: Text.AlignRight
+                    MemoryCell {
+                      panel: root
+                      value: Model.formatMemory(root.processMemoryKB(memberRow.modelData))
                       Layout.leftMargin: root.processColumnGutter
                       Layout.preferredWidth: root.processColumnMemWidth
                     }
