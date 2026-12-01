@@ -449,17 +449,9 @@ ColumnLayout {
                     id: coreMouse
                     anchors.fill: parent
                     acceptedButtons: Qt.RightButton
-                    hoverEnabled: true
                     onClicked: function(mouse) {
                       if (mouse.button === Qt.RightButton) root.cycleCpuCoreViewMode()
                     }
-                  }
-
-                  Ui.PanelToolTip {
-                    visible: coreMouse.containsMouse
-                    text: "Core " + coreTile.modelData.id + " · " + Math.round(coreTile.coreUsage) + "%"
-                      + (coreTile.coreTemp >= 0 ? " · " + Math.round(coreTile.coreTemp) + "°C" : "")
-                    fontSize: Style.font.caption
                   }
 
                   Rectangle {
