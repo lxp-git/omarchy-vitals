@@ -27,8 +27,8 @@ ColumnLayout {
     property string label: ""
     property string sortKey: ""
     property string switchTooltip: ""
-    // The label the switch flips to. Room is kept for the wider of the two
-    // so ⇄ stays under the pointer when the label changes width.
+    // The label the switch flips to. The pill is sized for the wider of the
+    // two so ⇄ stays under the pointer when the label changes width.
     property string altLabel: ""
     property bool alignLeft: false
     readonly property bool hasSwitch: switchTooltip !== ""
@@ -36,6 +36,7 @@ ColumnLayout {
     readonly property real padX: panel.processHeaderPadX
     readonly property real arrowGap: Style.spacing.xxs
     readonly property real arrowWidth: Math.ceil(Math.max(upMetrics.advanceWidth, downMetrics.advanceWidth))
+    readonly property real slotWidth: Math.ceil(Math.max(boldMetrics.advanceWidth, altLabel !== "" ? altBoldMetrics.advanceWidth : 0))
     readonly property real labelWidth: Math.ceil(sorted ? boldMetrics.advanceWidth : plainMetrics.advanceWidth)
     signal switchClicked()
     Layout.fillHeight: true
@@ -74,15 +75,16 @@ ColumnLayout {
       }
       Item {
         visible: header.hasSwitch
-        width: Style.spacing.xxs + Math.max(0, Math.ceil(altBoldMetrics.advanceWidth) - Math.ceil(boldMetrics.advanceWidth))
+        width: Style.spacing.xxs
         height: 1
       }
       Ui.Button {
         id: sortButton
         readonly property real borders: _reservedBorderLeft + _reservedBorderRight
         anchors.verticalCenter: parent.verticalCenter
-        // Sized for the bold label so selecting it never resizes the pill.
-        width: Math.ceil(boldMetrics.advanceWidth) + header.arrowGap + header.arrowWidth + header.padX * 2 + borders
+        // Sized for the widest bold label it can show, so neither selecting
+        // it nor flipping its unit resizes the pill or moves ⇄.
+        width: header.slotWidth + header.arrowGap + header.arrowWidth + header.padX * 2 + borders
         leftAlign: true
         // Number columns: push the label right so it ends at the right
         // padding whatever its weight; the arrow fills the room on its left.
@@ -99,7 +101,7 @@ ColumnLayout {
           anchors.verticalCenter: parent.verticalCenter
           x: header.alignLeft
             ? sortButton.width - sortButton._reservedBorderRight - header.padX - header.arrowWidth
-            : sortButton._reservedBorderLeft + header.padX
+            : sortButton._reservedBorderLeft + sortButton.leftPadding - header.arrowGap - header.arrowWidth
           width: header.arrowWidth
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
