@@ -56,10 +56,12 @@ BarWidget {
   // icon reads as belonging to its own value.
   readonly property real iconGap: Style.spaceReal(4)
   readonly property real slotGap: Style.spaceReal(root.vertical ? 2 : 12)
-  // Metrics are packed at their natural widths and centered in a width
-  // reserved for typical values, so spacing between them stays even while
-  // the widget (and the bar around it) does not shift as values change.
-  // Values wider than the reservation (a 100% reading) grow the widget.
+  // Each metric gets its own slot, wide enough for a typical value, with its
+  // icon pinned at the slot's left and the value right after it. A value
+  // gaining or losing a digit then only moves its own right edge: icons and
+  // the widget stay put. (Centering all metrics as one block shifted every
+  // one of them by half a digit whenever any value changed length.) Values
+  // wider than their slot (a 100% reading) grow the widget.
   readonly property real metricsWidth: Math.max(reservedWidth, Math.ceil(metricsGrid.implicitWidth))
   readonly property real reservedWidth: {
     void fontMetrics.font.family
@@ -152,36 +154,45 @@ BarWidget {
       id: metricsRepeater
       model: root.barMetricList
 
-      Row {
+      Item {
         id: slot
         required property var modelData
-        spacing: root.iconGap
-        height: fontMetrics.height
+        implicitWidth: root.vertical ? slotRow.implicitWidth
+          : Math.max(root.slotWidth(slot.modelData), Math.ceil(slotRow.implicitWidth))
+        implicitHeight: fontMetrics.height
 
-        Text {
-          text: {
-            void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
-            return panelLoader.item ? panelLoader.item.barIcon(slot.modelData) : ""
+        Row {
+          id: slotRow
+          anchors.left: root.vertical ? undefined : parent.left
+          anchors.horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
+          spacing: root.iconGap
+          height: fontMetrics.height
+
+          Text {
+            text: {
+              void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
+              return panelLoader.item ? panelLoader.item.barIcon(slot.modelData) : ""
+            }
+            height: parent.height
+            color: root.bar ? root.bar.barForeground : Color.foreground
+            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            font.pixelSize: Style.font.body
+            renderType: Text.NativeRendering
+            verticalAlignment: Text.AlignVCenter
           }
-          height: parent.height
-          color: root.bar ? root.bar.barForeground : Color.foreground
-          font.family: root.bar ? root.bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.body
-          renderType: Text.NativeRendering
-          verticalAlignment: Text.AlignVCenter
-        }
-        Text {
-          text: {
-            void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
-            return panelLoader.item ? panelLoader.item.barMetricValueFromSnapshot(slot.modelData) : ""
+          Text {
+            text: {
+              void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
+              return panelLoader.item ? panelLoader.item.barMetricValueFromSnapshot(slot.modelData) : ""
+            }
+            height: parent.height
+            color: root.bar ? root.bar.barForeground : Color.foreground
+            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            font.pixelSize: Style.font.body
+            renderType: Text.NativeRendering
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideNone
           }
-          height: parent.height
-          color: root.bar ? root.bar.barForeground : Color.foreground
-          font.family: root.bar ? root.bar.fontFamily : Style.font.family
-          font.pixelSize: Style.font.body
-          renderType: Text.NativeRendering
-          verticalAlignment: Text.AlignVCenter
-          elide: Text.ElideNone
         }
       }
     }
