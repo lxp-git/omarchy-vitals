@@ -108,7 +108,7 @@ ColumnLayout {
                 }
               }
 
-              Canvas {
+              ScrollingGraph {
                 id: tileGraphStrip
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -121,16 +121,11 @@ ColumnLayout {
                 visible: tile.graphVisible && !root.modulesLine
                 opacity: root.modulesPico ? 0.62 : root.modulesNano ? 0.64 : root.modulesMicro ? 0.66
                   : root.modulesMinimal ? 0.68 : root.modulesDense ? 0.72 : root.modulesCompact ? 0.62 : 0.58
-                property var primary: tile.primaryHistory
-                property var secondary: tile.secondaryHistory
-                onPrimaryChanged: requestPaint()
-                onSecondaryChanged: requestPaint()
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-                onPaint: {
-                  var ctx = getContext("2d")
-                  root.paintTileGraph(ctx, width, height, tile.modelData, primary, secondary, "line")
-                }
+                primary: tile.primaryHistory
+                secondary: tile.secondaryHistory
+                historySize: root.historySize
+                intervalMs: root.pollInterval
+                paintFn: function(ctx, w, h, a, b) { root.paintTileGraph(ctx, w, h, tile.modelData, a, b, "line") }
               }
 
               RowLayout {
@@ -155,23 +150,18 @@ ColumnLayout {
                   Layout.alignment: Qt.AlignVCenter
                 }
 
-                Canvas {
+                ScrollingGraph {
                   visible: tile.graphVisible
                   Layout.fillWidth: true
                   Layout.fillHeight: true
                   Layout.preferredHeight: Math.max(10, parent.height - 2)
                   Layout.alignment: Qt.AlignVCenter
                   opacity: 0.58
-                  property var primary: tile.primaryHistory
-                  property var secondary: tile.secondaryHistory
-                  onPrimaryChanged: requestPaint()
-                  onSecondaryChanged: requestPaint()
-                  onWidthChanged: requestPaint()
-                  onHeightChanged: requestPaint()
-                  onPaint: {
-                    var ctx = getContext("2d")
-                    root.paintTileGraph(ctx, width, height, tile.modelData, primary, secondary, "line")
-                  }
+                  primary: tile.primaryHistory
+                  secondary: tile.secondaryHistory
+                  historySize: root.historySize
+                  intervalMs: root.pollInterval
+                  paintFn: function(ctx, w, h, a, b) { root.paintTileGraph(ctx, w, h, tile.modelData, a, b, "line") }
                 }
               }
 
@@ -275,7 +265,7 @@ ColumnLayout {
                 spacing: root.modulesCompact ? 1 : 1
                 z: 2
                 Text {
-                  text: tile.heading + (root.barShows(tile.modelData) ? " •" : "") + " " + (root.expandedModule === tile.modelData ? "⌃" : "⌄")
+                  text: tile.heading + " " + (root.expandedModule === tile.modelData ? "⌃" : "⌄")
                   color: Color.accent
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -330,6 +320,54 @@ ColumnLayout {
                 }
               }
 
+              HoverHandler { id: tileHover }
+
+              // Tile actions, shown on hover. The pin stays visible while
+              // the metric is pinned to the bar. Middle and right click on
+              // the tile remain as shortcuts for the same actions.
+              Row {
+                id: tileActions
+                z: 5
+                visible: !root.modulesLine && !root.modulesPico
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: Style.spacing.xxs
+                anchors.rightMargin: Style.spacing.xxs
+                spacing: 0
+
+                Ui.Button {
+                  visible: tileHover.hovered && tile.modelData === "storage"
+                  iconText: "󰋊"
+                  iconSize: Style.font.caption
+                  horizontalPadding: Style.spacing.xs
+                  verticalPadding: Style.spacing.xxs
+                  selected: root.expandedModule === "storage"
+                  tooltipText: root.expandedModule === "storage" ? "Close mount list" : "Choose mount"
+                  onClicked: root.toggleModule("storage")
+                }
+                Ui.Button {
+                  visible: tileHover.hovered && tile.graphable
+                  iconText: "󰄪"
+                  iconSize: Style.font.caption
+                  horizontalPadding: Style.spacing.xs
+                  verticalPadding: Style.spacing.xxs
+                  selected: tile.graphVisible
+                  tooltipText: tile.graphVisible ? "Hide graph" : "Show graph"
+                  onClicked: root.toggleModuleGraph(tile.modelData)
+                }
+                Ui.Button {
+                  readonly property bool pinned: root.barShows(tile.modelData)
+                  visible: tileHover.hovered || pinned
+                  iconText: pinned ? "󰐃" : "󰤱"
+                  iconSize: Style.font.caption
+                  horizontalPadding: Style.spacing.xs
+                  verticalPadding: Style.spacing.xxs
+                  foreground: pinned ? Color.accent : root.mutedText
+                  tooltipText: pinned ? "Unpin from bar" : "Pin to bar"
+                  onClicked: root.setBarMetric(tile.modelData)
+                }
+              }
+
               Ui.PanelToolTip {
                 visible: tile.moduleTooltip !== "" && tileMouse.containsMouse
                 text: tile.moduleTooltip
@@ -346,6 +384,8 @@ ColumnLayout {
           implicitHeight: coreContent.implicitHeight + Style.spacing.md * 2
           radius: Style.cornerRadius
           color: Util.alpha(root.barForeground, 0.075)
+
+          HoverHandler { id: coreSectionHover }
 
           ColumnLayout {
             id: coreContent
@@ -369,11 +409,16 @@ ColumnLayout {
 
               Item { Layout.fillWidth: true }
 
-              Text {
-                text: root.cpuCoreViewLabel(root.cpuCoreViewMode) + " · right click"
-                color: root.mutedText
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+              Ui.Button {
+                opacity: coreSectionHover.hovered ? 1 : 0
+                enabled: coreSectionHover.hovered
+                text: root.cpuCoreViewLabel(root.cpuCoreViewMode)
+                fontSize: Style.font.caption
+                horizontalPadding: Style.spacing.xs
+                verticalPadding: 0
+                foreground: root.mutedText
+                tooltipText: "Switch core view"
+                onClicked: root.cycleCpuCoreViewMode()
               }
             }
 
@@ -412,8 +457,8 @@ ColumnLayout {
 
                   Ui.PanelToolTip {
                     visible: coreMouse.containsMouse
-                    text: "Right click · switch core view\n" + root.cpuCoreViewLabel(root.cpuCoreViewMode)
-                      + (coreTile.coreTemp >= 0 ? "\n" + Math.round(coreTile.coreTemp) + "°C" : "")
+                    text: "Core " + coreTile.modelData.id + " · " + Math.round(coreTile.coreUsage) + "%"
+                      + (coreTile.coreTemp >= 0 ? " · " + Math.round(coreTile.coreTemp) + "°C" : "")
                     fontSize: Style.font.caption
                   }
 
@@ -435,35 +480,31 @@ ColumnLayout {
                     color: coreColor
                   }
 
-                  Canvas {
+                  ScrollingGraph {
                     id: coreSpark
                     visible: root.cpuCoreViewMode === "spark"
                     anchors.fill: parent
                     opacity: 0.88
-                    property var values: coreHistory
-                    onValuesChanged: requestPaint()
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
-                    onPaint: {
-                      var ctx = getContext("2d")
-                      ctx.reset()
-                      ctx.clearRect(0, 0, width, height)
+                    primary: coreHistory
+                    historySize: root.historySize
+                    intervalMs: root.pollInterval
+                    paintFn: function(ctx, w, h, values) {
                       if (!values || values.length < 2) return
                       var start = Math.max(0, root.historySize - values.length)
                       ctx.beginPath()
                       for (var index = 0; index < values.length; index++) {
-                        var x = width * (start + index) / Math.max(1, root.historySize - 1)
-                        var y = height - Math.min(1, values[index] / 100) * height * 0.92
+                        var x = w * (start + index) / Math.max(1, root.historySize - 1)
+                        var y = h - Math.min(1, values[index] / 100) * h * 0.92
                         if (index === 0) ctx.moveTo(x, y)
                         else ctx.lineTo(x, y)
                       }
-                      ctx.strokeStyle = Util.alpha(coreColor, 0.92)
+                      ctx.strokeStyle = Util.alpha(coreTile.coreColor, 0.92)
                       ctx.lineWidth = 1.4
                       ctx.stroke()
-                      ctx.lineTo(width, height)
-                      ctx.lineTo(0, height)
+                      ctx.lineTo(w, h)
+                      ctx.lineTo(w * start / Math.max(1, root.historySize - 1), h)
                       ctx.closePath()
-                      ctx.fillStyle = Util.alpha(coreColor, 0.14)
+                      ctx.fillStyle = Util.alpha(coreTile.coreColor, 0.14)
                       ctx.fill()
                     }
                   }

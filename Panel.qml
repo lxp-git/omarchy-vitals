@@ -189,8 +189,11 @@ Ui.Panel {
   readonly property int defaultModuleGridHeight: 300
   readonly property int processRowStride: Style.space(38) + Style.spacing.xs
   readonly property int defaultProcessListHeight: processRowStride * 5 - Style.spacing.xs
-  readonly property int processColumnCpuWidth: Style.space(56)
-  readonly property int processColumnMemWidth: Style.space(72)
+  readonly property int processColumnCpuWidth: Style.space(64)
+  readonly property int processColumnMemWidth: Style.space(80)
+  // Width kept at the start of the CPU and memory headers for their unit
+  // switch, which appears on hover.
+  readonly property int processHeaderSwitchWidth: Style.space(14)
   readonly property int processColumnPidWidth: Style.space(44)
   // Extra gap before PID so memory and PID values do not read as one.
   readonly property int processColumnPidGap: Style.space(10)
@@ -561,15 +564,22 @@ Ui.Panel {
     return Util.alpha(color, opacity)
   }
 
+  // Network and disk graphs scale to their recent peak. The scale shrinks by
+  // at most 10% per repaint, so a spike leaving the graph does not make the
+  // whole graph jump taller at once.
+  property var graphScaleByModule: ({})
+
+  // Callers (ScrollingGraph) clear the canvas and set its transform.
   function paintTileGraph(ctx, width, height, moduleName, primary, secondary, mode) {
-    ctx.reset()
-    ctx.clearRect(0, 0, width, height)
     if (!primary || primary.length < 2) return
     var maximum = 100
     if (moduleName === "network" || moduleName === "disk") {
       maximum = 1
       if (primary) for (var i = 0; i < primary.length; i++) maximum = Math.max(maximum, primary[i])
       if (secondary) for (var j = 0; j < secondary.length; j++) maximum = Math.max(maximum, secondary[j])
+      var previous = Number(graphScaleByModule[moduleName]) || 0
+      maximum = Math.max(maximum, previous * 0.9)
+      graphScaleByModule[moduleName] = maximum
     }
 
     function yFor(value) {
@@ -1293,18 +1303,10 @@ Ui.Panel {
     return "Vitals"
   }
 
+  // Tile actions are shown as hover buttons, so the tile itself needs no
+  // tooltip listing clicks.
   function moduleTileTooltip(moduleName) {
-    var expanded = moduleName === "cpu"
-      ? cpuCoresExpanded
-      : expandedModule === moduleName
-    var hint = "Left click · " + (expanded ? "collapse" : "expand")
-      + "\nMiddle click · " + (barShows(moduleName) ? "unpin from bar" : "pin to bar")
-    if (barShows(moduleName)) hint += "\nPinned to bar"
-    if (moduleName === "cpu" || moduleName === "memory" || moduleName === "network" || moduleName === "disk" || moduleName === "gpu")
-      hint += "\nRight click · " + (moduleGraphEnabled(moduleName) ? "hide graph" : "show graph")
-    else if (moduleName === "storage")
-      hint += "\nRight click · " + (expanded ? "close mount list" : "choose mount")
-    return hint
+    return ""
   }
 
   function setBarMetric(metric) {

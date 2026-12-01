@@ -58,7 +58,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 - `barTooltip`: `false` (default) hides the hover preview. Set `true` to show it. The preview prefers IPv4 so a long IPv6 address does not stretch the bubble.
 - `cpuCoreViewMode`: `bar`, `fill`, or `spark`
 - `pollIntervalMs`: 500–15000 ms (default 3000)
-- `processCpuScale`: `"machine"` (default) shows process CPU as a share of the whole machine, matching the CPU tile. `"core"` shows a share of one core, like `top`. Also toggled by right-clicking the CPU column header.
+- `processCpuScale`: `"machine"` (default) shows process CPU as a share of the whole machine, matching the CPU tile. `"core"` shows a share of one core, like `top`. Also switched from the CPU column header on hover.
 - `processGroupByName`: `true` shows processes with the same name as one row (default `false`). Also toggled with **Group by name** above the process list.
 - `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found. You can also pick it from the dashboard: right-click the storage tile, then click a mount.
 
@@ -69,9 +69,11 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 | **Bar** | Left-click | Open/close dashboard |
 | | Middle-click | Refresh |
 | **Dashboard** | Left-click tile | Expand/collapse |
-| | Middle-click tile | Pin or unpin on the bar (at least one stays) |
-| | Right-click tile | Toggle sparkline (CPU, memory, network, disk, GPU) |
-| | Right-click storage tile | Open the mount list; click a mount to report it |
+| | Hover a tile | Shows its actions: pin to bar (stays visible while pinned; at least one stays pinned), show/hide graph, and on storage, choose the mount |
+| | Hover per-core load | Shows a button to switch the core view (bars, fill, graph) |
+| | Hover CPU / memory column header | Shows a switch: CPU per machine or per core, memory RSS or PSS |
+| | Expand a process | Terminate, force kill, or show its process tree |
+| | Middle- / right-click tile | Shortcuts for pin and graph (storage: mount list) |
 | | Click **−** / **+** | Slow down or speed up polling |
 | | Click **↻** | Refresh now |
 
@@ -81,7 +83,7 @@ Process list, GPU switching, and layout split follow the original plugin.
 
 **Group by name** turns processes that share a name into one row, such as `clang++  ×32`, with their combined CPU and memory. Expand a group to see each process, terminate one, or terminate or force kill them all.
 
-Adding up RSS would count shared libraries once per process. In RSS mode a group's memory is shown as `≈`: each process's private memory plus the largest shared amount once, which lands close to the PSS total. Switch the memory column to PSS (right-click it) for an exact total.
+Adding up RSS would count shared libraries once per process. In RSS mode a group's memory is shown as `≈`: each process's private memory plus the largest shared amount once, which lands close to the PSS total. Switch the memory column to PSS (hover its header) for an exact total.
 
 ## Updating and removing
 

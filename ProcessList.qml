@@ -174,45 +174,85 @@ ColumnLayout {
                 horizontalPadding: root.processHeaderPadX
                 verticalPadding: root.processHeaderPadY
                 selected: root.processSort === "name"
-                tooltipText: "Sort processes by name · Right-click row for process tree"
+                tooltipText: "Sort processes by name"
                 leftAlign: true
                 onClicked: root.toggleProcessSort("name")
               }
             }
 
             Item {
+              id: cpuHeader
               Layout.preferredWidth: root.processColumnCpuWidth
               Layout.maximumWidth: root.processColumnCpuWidth
               Layout.fillHeight: true
+              HoverHandler { id: cpuHeaderHover }
+              // Unit switch, shown on hover in space kept free for it so the
+              // header does not shift.
               Ui.Button {
-                width: parent.width
+                id: cpuUnitSwitch
+                z: 1
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.processHeaderSwitchWidth
+                opacity: cpuHeaderHover.hovered ? 1 : 0
+                enabled: cpuHeaderHover.hovered
+                iconText: "󰓡"
+                iconSize: Style.font.caption
+                horizontalPadding: 0
+                verticalPadding: Style.spacing.xxs
+                foreground: root.mutedText
+                tooltipText: root.processCpuScale === "core" ? "Show as share of whole machine" : "Show as share of one core"
+                onClicked: root.toggleProcessCpuScale()
+              }
+              Ui.Button {
+                anchors.left: cpuUnitSwitch.right
+                anchors.right: parent.right
                 height: parent.height
                 text: root.sortLabel(root.processCpuScale === "core" ? "CORE" : "CPU", "cpu")
                 fontSize: Style.font.caption
                 horizontalPadding: root.processHeaderPadX
                 verticalPadding: root.processHeaderPadY
                 selected: root.processSort === "cpu"
-                tooltipText: root.processCpuScale === "core"
-                  ? "CPU as a share of one core · Left click: sort · Right click: share of whole machine"
-                  : "CPU as a share of the whole machine · Left click: sort · Right click: share of one core"
+                tooltipText: root.processCpuScale === "core" ? "Sort by CPU (share of one core)" : "Sort by CPU (share of whole machine)"
                 onClicked: root.toggleProcessSort("cpu")
                 onRightClicked: root.toggleProcessCpuScale()
               }
             }
 
             Item {
+              id: memHeader
               Layout.preferredWidth: root.processColumnMemWidth
               Layout.maximumWidth: root.processColumnMemWidth
               Layout.fillHeight: true
+              HoverHandler { id: memHeaderHover }
+              // Unit switch, shown on hover in space kept free for it so the
+              // header does not shift.
               Ui.Button {
-                width: parent.width
+                id: memUnitSwitch
+                z: 1
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.processHeaderSwitchWidth
+                opacity: memHeaderHover.hovered ? 1 : 0
+                enabled: memHeaderHover.hovered
+                iconText: "󰓡"
+                iconSize: Style.font.caption
+                horizontalPadding: 0
+                verticalPadding: Style.spacing.xxs
+                foreground: root.mutedText
+                tooltipText: root.processMemoryMode === "rss" ? "Show PSS: shared memory split between processes" : "Show RSS: all resident memory"
+                onClicked: root.cycleProcessMemoryMode()
+              }
+              Ui.Button {
+                anchors.left: memUnitSwitch.right
+                anchors.right: parent.right
                 height: parent.height
                 text: root.sortLabel(root.processMemoryMode === "rss" ? "RSS" : "PSS", "memory")
                 fontSize: Style.font.caption
                 horizontalPadding: root.processHeaderPadX
                 verticalPadding: root.processHeaderPadY
                 selected: root.processSort === "memory"
-                tooltipText: "Left click: sort · Right click: RSS/PSS"
+                tooltipText: root.processMemoryMode === "rss" ? "Sort by memory (RSS)" : "Sort by memory (PSS)"
                 onClicked: root.toggleProcessSort("memory")
                 onRightClicked: root.cycleProcessMemoryMode()
               }
@@ -422,6 +462,15 @@ ColumnLayout {
                     foreground: Color.urgent
                     bordered: true
                     onClicked: root.requestProcessAction(processRow.proc, true)
+                  }
+                  Ui.Button {
+                    iconText: "󰙅"
+                    text: processRow.treeOpen ? "Hide tree" : "Process tree"
+                    iconSize: Style.font.caption
+                    fontSize: Style.font.caption
+                    bordered: true
+                    selected: processRow.treeOpen
+                    onClicked: root.toggleProcessTree(String(processRow.proc.pid || ""))
                   }
                 }
               }
