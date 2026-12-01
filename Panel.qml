@@ -2067,8 +2067,12 @@ Ui.Panel {
   }
 
   function primaryStorage() {
+    var wanted = String(setting("storageMount", "/") || "/").trim().replace(/\/+$/, "") || "/"
     for (var index = 0; index < mounts.length; index++) {
-      if (mounts[index].mount === "/") return mounts[index]
+      if (mounts[index].mount === wanted) return mounts[index]
+    }
+    for (var rootIndex = 0; rootIndex < mounts.length; rootIndex++) {
+      if (mounts[rootIndex].mount === "/") return mounts[rootIndex]
     }
     return mounts.length ? mounts[0] : null
   }

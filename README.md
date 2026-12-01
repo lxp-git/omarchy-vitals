@@ -47,7 +47,8 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
   },
   "moduleGridHeight": 300,
   "processListHeight": 255,
-  "pollIntervalMs": 3000
+  "pollIntervalMs": 3000,
+  "storageMount": "/"
 }
 ```
 
@@ -57,6 +58,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 - `barTooltip`: `false` (default) hides the hover preview. Set `true` to show it. The preview prefers IPv4 so a long IPv6 address does not stretch the bubble.
 - `cpuCoreViewMode`: `bar`, `fill`, or `spark`
 - `pollIntervalMs`: 500–15000 ms (default 3000)
+- `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found.
 
 ## Controls
 

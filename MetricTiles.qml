@@ -54,7 +54,7 @@ ColumnLayout {
                 : modelData === "network" ? root.networkTileDetail()
                 : modelData === "disk" ? "Physical disks: " + root.diskDeviceLabel()
                 : modelData === "gpu" ? (root.gpuName || "Detecting GPU…")
-                : modelData === "storage" && root.primaryStorage() ? "Root volume · " + root.primaryStorage().mount : ""
+                : modelData === "storage" && root.primaryStorage() ? (root.primaryStorage().mount === "/" ? "Root volume · " : "Volume · ") + root.primaryStorage().mount : ""
               readonly property string secondDetail: modelData === "gpu"
                 ? root.gpuDetails()
                 : modelData === "storage" && root.primaryStorage() ? Model.formatBytes(root.primaryStorage().usedBytes) + " / " + Model.formatBytes(root.primaryStorage().sizeBytes)
