@@ -121,6 +121,8 @@ Ui.Panel {
   readonly property int processPssTimeoutSec: 20
   property bool processSortAscending: false
   property var filteredProcesses: []
+  property var processSlots: []
+  property bool processRebuildPending: false
   property int processMetricsEpoch: 0
   property bool processListScrollLocked: false
   property real processScrollContentY: 0
@@ -1134,7 +1136,7 @@ Ui.Panel {
     for (var pushIndex = 0; pushIndex < updated.length; pushIndex++)
       processes.push(updated[pushIndex])
     processMetricsEpoch += 1
-    rebuildProcesses()
+    rebuildProcessesFromRefresh()
   }
 
   function refreshGpuDiscovery(force) {
@@ -1620,7 +1622,7 @@ Ui.Panel {
     for (var pushIndex = 0; pushIndex < nextProcesses.length; pushIndex++)
       processes.push(nextProcesses[pushIndex])
     processMetricsEpoch += 1
-    rebuildProcesses()
+    rebuildProcessesFromRefresh()
     markMetricsUpdated()
   }
 
@@ -2752,6 +2754,29 @@ Ui.Panel {
     if (nextCountLabel !== processCountLabel) processCountLabel = nextCountLabel
 
     filteredProcesses = desired
+    if (processSlots.length !== desired.length) {
+      var slots = []
+      for (var slot = 0; slot < desired.length; slot++) slots.push(slot)
+      processSlots = slots
+    }
+  }
+
+  // Refreshes that land while the list is being scrolled wait until the
+  // scroll ends, so rows do not change under the pointer.
+  function rebuildProcessesFromRefresh() {
+    var list = processListView()
+    if (list && list.moving) {
+      processRebuildPending = true
+      return
+    }
+    processRebuildPending = false
+    rebuildProcesses()
+  }
+
+  function flushPendingProcessRebuild() {
+    if (!processRebuildPending) return
+    processRebuildPending = false
+    rebuildProcesses()
   }
 
   function processByPid(pid) {
