@@ -200,9 +200,6 @@ Ui.Panel {
   readonly property int processColumnMemWidth: Style.space(80)
   readonly property int processColumnGpuWidth: Style.space(44)
   readonly property int processFilterControlHeight: Style.space(16)
-  // Width kept at the start of the CPU and memory headers for their unit
-  // switch, which appears on hover.
-  readonly property int processHeaderSwitchWidth: Style.space(14)
   readonly property int processColumnPidWidth: Style.space(44)
   // Extra gap before PID so memory and PID values do not read as one.
   readonly property int processColumnPidGap: Style.space(10)
