@@ -257,7 +257,12 @@ ColumnLayout {
               if (root.processListRestoringScroll) return
               root.captureProcessScroll(false)
             }
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOn }
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {
+              policy: ScrollBar.AlwaysOn
+              topPadding: root.processListScrollGutter + Style.space(2)
+              bottomPadding: root.processListScrollGutter + Style.space(2)
+            }
 
           delegate: Rectangle {
             id: processRow
@@ -464,8 +469,12 @@ ColumnLayout {
             z: 3
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.rightMargin: root.processJumpInset
-            anchors.topMargin: root.processJumpInset
+            anchors.rightMargin: 0
+            anchors.topMargin: 0
+            width: root.processListScrollGutter
+            height: root.processListScrollGutter
+            horizontalPadding: 0
+            verticalPadding: 0
             iconText: "↑"
             iconSize: Style.font.body
             tooltipText: "Scroll to first process"
@@ -480,8 +489,12 @@ ColumnLayout {
             z: 3
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.rightMargin: root.processJumpInset
-            anchors.bottomMargin: root.processJumpInset
+            anchors.rightMargin: 0
+            anchors.bottomMargin: 0
+            width: root.processListScrollGutter
+            height: root.processListScrollGutter
+            horizontalPadding: 0
+            verticalPadding: 0
             iconText: "↓"
             iconSize: Style.font.body
             tooltipText: "Scroll to last process"

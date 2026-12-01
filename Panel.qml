@@ -191,13 +191,14 @@ Ui.Panel {
   readonly property int processColumnCpuWidth: Style.space(50)
   readonly property int processColumnMemWidth: Style.space(64)
   readonly property int processColumnPidWidth: Style.space(44)
-  readonly property int processListScrollGutter: Style.space(14)
+  // Wide enough for the jump-to-top/bottom buttons, which sit at the ends
+  // of the scrollbar track instead of over the PID column.
+  readonly property int processListScrollGutter: Style.space(24)
   readonly property int processControlPadX: Style.spacing.controlPaddingX
   readonly property int processControlPadY: Style.spacing.inputPaddingY
   readonly property int processHeaderPadX: Style.spacing.xs
   readonly property int processHeaderPadY: Style.spacing.xxs
   readonly property int processRowHeight: Style.space(38)
-  readonly property int processJumpInset: Style.space(1)
   readonly property string processTreeFontFamily: "Liberation Mono"
   readonly property bool processListHasScrolled: processListScrollLocked
   // Color.muted is often too dark on themed panels; lift it toward bar text.
