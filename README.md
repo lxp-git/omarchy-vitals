@@ -60,7 +60,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 - `pollIntervalMs`: 500–15000 ms (default 3000)
 - `processCpuScale`: `"machine"` (default) shows process CPU as a share of the whole machine, matching the CPU tile. `"core"` shows a share of one core, like `top`. Also switched from the CPU column header on hover.
 - `processGroupByName`: `true` shows processes with the same name as one row (default `false`). Also toggled with **Group by name** above the process list.
-- `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found. You can also pick it from the dashboard: right-click the storage tile, then click a mount.
+- `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found. You can also pick it from the dashboard: hover the storage tile, click the disk icon, then click a mount.
 
 ## Controls
 
