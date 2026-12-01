@@ -89,7 +89,7 @@ ColumnLayout {
         Text {
           anchors.verticalCenter: parent.verticalCenter
           x: header.alignLeft
-            ? sortButton._reservedBorderLeft + header.padX + header.labelWidth + header.arrowGap
+            ? sortButton.width - sortButton._reservedBorderRight - header.padX - header.arrowWidth
             : sortButton._reservedBorderLeft + header.padX
           width: header.arrowWidth
           horizontalAlignment: Text.AlignHCenter
