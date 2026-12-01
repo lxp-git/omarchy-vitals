@@ -12,12 +12,15 @@ ColumnLayout {
   property alias searchInput: processSearchInput
   property alias listView: processList
 
-  // Column header that sorts the list. It is sized for its label plus the
-  // sort arrow at all times, with the label left-aligned inside, so the
-  // label, hover box and active background stay put whether or not the
-  // column is sorted. Number columns sit right-aligned over their values,
-  // with an optional unit switch (⇄) just before the label on hover;
-  // right-clicking the label also flips the unit.
+  // Column header that sorts the list. The label never changes and never
+  // moves: number columns keep it flush with the right edge of their values,
+  // NAME with the left edge. The sort arrow sits on the label's inner side
+  // (left of a number label, right of NAME), inside the pill, in a slot that
+  // is always reserved. The slot is blank only while the header is idle and
+  // has no background; on hover it previews the direction a click will sort,
+  // and when sorted it shows the current direction, so the pill is the same
+  // size and always filled whenever it is visible. Number columns with a unit
+  // switch (⇄) show it before the pill on hover; right-click flips it too.
   component SortHeader: Item {
     id: header
     property var panel
@@ -26,27 +29,29 @@ ColumnLayout {
     property string switchTooltip: ""
     property bool alignLeft: false
     readonly property bool hasSwitch: switchTooltip !== ""
+    readonly property bool sorted: panel.processSort === sortKey
+    readonly property real padX: panel.processHeaderPadX
+    readonly property real arrowGap: Style.spacing.xxs
+    readonly property real arrowWidth: Math.ceil(Math.max(upMetrics.advanceWidth, downMetrics.advanceWidth))
+    readonly property real labelWidth: Math.ceil(sorted ? boldMetrics.advanceWidth : plainMetrics.advanceWidth)
     signal switchClicked()
     Layout.fillHeight: true
 
     HoverHandler { id: headerHover }
 
-    TextMetrics {
-      id: labelMetrics
-      font.family: Style.font.family
-      font.pixelSize: Style.font.caption
-      font.bold: true
-      text: header.label + " ↓"
-    }
+    TextMetrics { id: plainMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; text: header.label }
+    TextMetrics { id: boldMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: header.label }
+    TextMetrics { id: upMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: "↑" }
+    TextMetrics { id: downMetrics; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true; text: "↓" }
 
     Row {
       anchors.verticalCenter: parent.verticalCenter
       anchors.left: header.alignLeft ? parent.left : undefined
       anchors.right: header.alignLeft ? undefined : parent.right
-      // Pull the button's padding past the column edge so the label's
-      // arrow slot lines up with the right edge of the values.
-      anchors.leftMargin: header.alignLeft ? -header.panel.processHeaderPadX : 0
-      anchors.rightMargin: header.alignLeft ? 0 : -header.panel.processHeaderPadX
+      // Pull the pill's padding past the column edge so the label itself
+      // lines up with the edge of the values.
+      anchors.leftMargin: header.alignLeft ? -header.padX : 0
+      anchors.rightMargin: header.alignLeft ? 0 : -header.padX
       spacing: 0
 
       Ui.Button {
@@ -65,19 +70,41 @@ ColumnLayout {
       }
       Ui.Button {
         id: sortButton
+        readonly property real borders: _reservedBorderLeft + _reservedBorderRight
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.ceil(labelMetrics.advanceWidth) + header.panel.processHeaderPadX * 2 + 2
+        // Sized for the bold label so selecting it never resizes the pill.
+        width: Math.ceil(boldMetrics.advanceWidth) + header.arrowGap + header.arrowWidth + header.padX * 2 + borders
         leftAlign: true
-        text: header.panel.sortLabel(header.label, header.sortKey)
+        // Number columns: push the label right so it ends at the right
+        // padding whatever its weight; the arrow fills the room on its left.
+        leftPadding: header.alignLeft ? header.padX : width - borders - header.padX - header.labelWidth
+        text: header.label
         fontSize: Style.font.caption
-        horizontalPadding: header.panel.processHeaderPadX
+        horizontalPadding: header.padX
         verticalPadding: header.panel.processHeaderPadY
-        selected: header.panel.processSort === header.sortKey
+        selected: header.sorted
         onClicked: header.panel.toggleProcessSort(header.sortKey)
         onRightClicked: if (header.hasSwitch) header.switchClicked()
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          x: header.alignLeft
+            ? sortButton._reservedBorderLeft + header.padX + header.labelWidth + header.arrowGap
+            : sortButton._reservedBorderLeft + header.padX
+          width: header.arrowWidth
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          text: header.panel.sortArrow(header.sortKey)
+          color: header.sorted ? sortButton._selectedColor : sortButton.foreground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          opacity: header.sorted ? 1 : (sortButton.hot ? 0.45 : 0)
+        }
       }
     }
   }
+
 
         Rectangle {
           id: splitHandle

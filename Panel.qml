@@ -3068,8 +3068,11 @@ Ui.Panel {
     rebuildProcesses()
   }
 
-  function sortLabel(title, key) {
-    return title + (processSort === key ? (processSortAscending ? " ↑" : " ↓") : "")
+  // The arrow a sort header shows: the current direction when the column is
+  // sorted, otherwise the direction a click would sort it in.
+  function sortArrow(key) {
+    var ascending = processSort === key ? processSortAscending : (key === "name" || key === "pid")
+    return ascending ? "↑" : "↓"
   }
 
   function processCanBeManaged(process) {
