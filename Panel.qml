@@ -690,6 +690,7 @@ Ui.Panel {
     tooltipEpoch += 1
   }
   readonly property string primaryNetworkInterface: String(setting("primaryNetworkInterface", ""))
+  readonly property string storageMount: String(setting("storageMount", "/") || "/").trim().replace(/\/+$/, "") || "/"
   readonly property string defaultProcessSort: {
     var sort = String(setting("processSort", "memory"))
     return sort === "name" || sort === "cpu" || sort === "memory" || sort === "pid" ? sort : "memory"
@@ -959,6 +960,14 @@ Ui.Panel {
       + "f=/proc/pressure/$kind; [ -f \"$f\" ] || continue; "
       + "line=$(/usr/bin/head -c 256 \"$f\") || continue; "
       + "/usr/bin/printf '%s %s\\n' \"$kind\" \"$line\"; done")
+  }
+
+  function setStorageMount(mount) {
+    var next = String(mount || "/")
+    if (next === storageMount) return
+    persistSettings({ storageMount: next })
+    notifyTooltipRefresh()
+    touchBarMetricSnapshot("storage")
   }
 
   function setPrimaryNetworkInterface(name) {
@@ -1246,6 +1255,8 @@ Ui.Panel {
     if (barShows(moduleName)) hint += "\nPinned to bar"
     if (moduleName === "cpu" || moduleName === "memory" || moduleName === "network" || moduleName === "disk" || moduleName === "gpu")
       hint += "\nRight click · " + (moduleGraphEnabled(moduleName) ? "hide graph" : "show graph")
+    else if (moduleName === "storage")
+      hint += "\nRight click · " + (expanded ? "close mount list" : "choose mount")
     return hint
   }
 
@@ -1414,9 +1425,17 @@ Ui.Panel {
       else if (gpuMetric.sharedMemoryBytes >= 0)
         rows.push({ label: "Shared memory", value: Model.formatBytes(gpuMetric.sharedMemoryBytes) })
     } else if (expandedModule === "storage") {
+      var shownStorage = primaryStorage()
       for (var mountIndex = 0; mountIndex < mounts.length; mountIndex++) {
         var mount = mounts[mountIndex]
-        rows.push({ label: mount.mount === "/" ? "Root (/)" : mount.mount, value: Model.formatBytes(mount.usedBytes) + " / " + Model.formatBytes(mount.sizeBytes) + " · " + Model.mountPercent(mount) + "%" })
+        var isShown = shownStorage !== null && mount.mount === shownStorage.mount
+        rows.push({
+          label: (mount.mount === "/" ? "Root (/)" : mount.mount) + (isShown ? " · shown" : ""),
+          value: Model.formatBytes(mount.usedBytes) + " / " + Model.formatBytes(mount.sizeBytes) + " · " + Model.mountPercent(mount) + "%",
+          action: "storageMount",
+          actionData: mount.mount,
+          highlighted: isShown
+        })
       }
     }
     return rows
@@ -2068,7 +2087,10 @@ Ui.Panel {
 
   function primaryStorage() {
     for (var index = 0; index < mounts.length; index++) {
-      if (mounts[index].mount === "/") return mounts[index]
+      if (mounts[index].mount === storageMount) return mounts[index]
+    }
+    for (var rootIndex = 0; rootIndex < mounts.length; rootIndex++) {
+      if (mounts[rootIndex].mount === "/") return mounts[rootIndex]
     }
     return mounts.length ? mounts[0] : null
   }

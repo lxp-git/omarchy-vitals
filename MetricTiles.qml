@@ -54,7 +54,7 @@ ColumnLayout {
                 : modelData === "network" ? root.networkTileDetail()
                 : modelData === "disk" ? "Physical disks: " + root.diskDeviceLabel()
                 : modelData === "gpu" ? (root.gpuName || "Detecting GPU…")
-                : modelData === "storage" && root.primaryStorage() ? "Root volume · " + root.primaryStorage().mount : ""
+                : modelData === "storage" && root.primaryStorage() ? (root.primaryStorage().mount === "/" ? "Root volume · " : "Volume · ") + root.primaryStorage().mount : ""
               readonly property string secondDetail: modelData === "gpu"
                 ? root.gpuDetails()
                 : modelData === "storage" && root.primaryStorage() ? Model.formatBytes(root.primaryStorage().usedBytes) + " / " + Model.formatBytes(root.primaryStorage().sizeBytes)
@@ -325,6 +325,7 @@ ColumnLayout {
                 onClicked: function(mouse) {
                   if (mouse.button === Qt.MiddleButton) root.setBarMetric(tile.modelData)
                   else if (mouse.button === Qt.RightButton && tile.graphable) root.toggleModuleGraph(tile.modelData)
+                  else if (mouse.button === Qt.RightButton && tile.modelData === "storage") root.toggleModule("storage")
                   else root.toggleModule(tile.modelData)
                 }
               }
@@ -584,15 +585,21 @@ ColumnLayout {
                   MouseArea {
                     id: detailRowMouse
                     anchors.fill: parent
-                    visible: detailEntry.modelData.action === "networkPrimary"
+                    visible: detailEntry.modelData.action === "networkPrimary" || detailEntry.modelData.action === "storageMount"
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.setPrimaryNetworkInterface(detailEntry.modelData.actionData)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function(mouse) {
+                      if (detailEntry.modelData.action === "storageMount") root.setStorageMount(detailEntry.modelData.actionData)
+                      else if (mouse.button === Qt.LeftButton) root.setPrimaryNetworkInterface(detailEntry.modelData.actionData)
+                    }
                   }
 
                   Ui.PanelToolTip {
-                    visible: detailEntry.modelData.action === "networkPrimary" && detailRowMouse.containsMouse
-                    text: "Left click · pin interface to bar totals"
+                    visible: (detailEntry.modelData.action === "networkPrimary" || detailEntry.modelData.action === "storageMount") && detailRowMouse.containsMouse
+                    text: detailEntry.modelData.action === "storageMount"
+                      ? "Click · show this mount on the bar"
+                      : "Left click · pin interface to bar totals"
                     fontSize: Style.font.caption
                   }
                 }
