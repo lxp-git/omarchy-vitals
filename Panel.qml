@@ -187,8 +187,11 @@ Ui.Panel {
     return isFinite(configured) ? Math.max(120, Math.round(configured)) : defaultProcessListHeight
   }
   readonly property int defaultModuleGridHeight: 300
-  readonly property int processRowStride: Style.space(38) + Style.spacing.xs
-  readonly property int defaultProcessListHeight: processRowStride * 5 - Style.spacing.xs
+  // Process rows are one line of text, so they stay compact; the list keeps
+  // its earlier default height and shows more rows in it.
+  readonly property int processRowContentHeight: Style.space(28)
+  readonly property int processRowStride: processRowContentHeight + Style.spacing.xs
+  readonly property int defaultProcessListHeight: (Style.space(38) + Style.spacing.xs) * 5 - Style.spacing.xs
   readonly property int processColumnCpuWidth: Style.space(64)
   readonly property int processColumnMemWidth: Style.space(80)
   // Width kept at the start of the CPU and memory headers for their unit
@@ -204,7 +207,7 @@ Ui.Panel {
   readonly property int processControlPadY: Style.spacing.inputPaddingY
   readonly property int processHeaderPadX: Style.spacing.xs
   readonly property int processHeaderPadY: Style.spacing.xxs
-  readonly property int processRowHeight: Style.space(38)
+  readonly property int processRowHeight: Style.space(32)
   readonly property string processTreeFontFamily: "Liberation Mono"
   readonly property bool processListHasScrolled: processListScrollLocked
   // Color.muted is often too dark on themed panels; lift it toward bar text.

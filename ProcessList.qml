@@ -107,14 +107,32 @@ ColumnLayout {
             font.weight: Font.DemiBold
           }
           Item { Layout.fillWidth: true }
-          Ui.Button {
+          // An on/off switch, so it does not read as a fourth option of
+          // the All / User / System filter next to it.
+          Text {
             text: "Group by name"
-            fontSize: Style.font.caption
-            selected: root.processGroupByName
-            tooltipText: "Show processes with the same name as one row"
-            onClicked: root.setProcessGroupByName(!root.processGroupByName)
+            color: root.processGroupByName ? root.barForeground : root.mutedText
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.setProcessGroupByName(!root.processGroupByName)
+            }
           }
-          Item { implicitWidth: Style.spacing.sm }
+          Ui.ToggleSwitch {
+            trackHeight: Style.space(14)
+            cursorRing: false
+            checked: root.processGroupByName
+            onToggled: root.setProcessGroupByName(!root.processGroupByName)
+          }
+          Rectangle {
+            Layout.leftMargin: Style.spacing.sm
+            Layout.rightMargin: Style.spacing.sm
+            implicitWidth: 1
+            implicitHeight: Style.space(14)
+            color: Util.alpha(root.barForeground, 0.15)
+          }
           Repeater {
             model: [["All", "all"], ["User", "user"], ["System", "system"]]
             Ui.Button {
@@ -344,7 +362,7 @@ ColumnLayout {
               Item {
                 id: rowHeader
                 Layout.fillWidth: true
-                implicitHeight: Style.space(38)
+                implicitHeight: root.processRowContentHeight
                 RowLayout {
                   anchors.fill: parent
                   anchors.rightMargin: root.processListScrollGutter
