@@ -70,7 +70,7 @@ ColumnLayout {
               // Room under the stacked text for the graph strip. Where a
               // usage bar also needs the bottom (GPU), the strip gets
               // shorter instead of running into the text.
-              readonly property real stripRoom: (tile.modelData === "gpu" && tileBar.visible ? tileBar.y - Style.spacing.xxs : tile.height)
+              readonly property real stripRoom: (tileBar.visible ? tileBar.y - Style.spacing.xxs : tile.height)
                 - (tileText.y + tileText.implicitHeight) - Style.spacing.xxs
               readonly property real stripHeight: root.modulesDense ? root.moduleGraphStripHeight
                 : Math.max(6, Math.min(root.moduleGraphStripHeight, stripRoom))
@@ -94,6 +94,7 @@ ColumnLayout {
                 id: tileBar
                 visible: !root.modulesLine && !root.modulesPico
                   && ((tile.modelData === "storage" && root.primaryStorage() !== null)
+                  || (tile.modelData === "memory" && root.totalMemoryKB > 0)
                   || (tile.modelData === "gpu" && (root.gpuVramTotalBytes > 0 || (root.gpuUsesSharedMemory && root.gpuSharedMemoryBytes >= 0 && root.totalMemoryKB > 0))))
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -106,12 +107,13 @@ ColumnLayout {
                 color: Util.alpha(root.barForeground, 0.2)
                 z: 2
                 Rectangle {
-                  width: parent.width * (tile.modelData === "storage"
+                  width: parent.width * Math.max(0, Math.min(100, tile.modelData === "storage"
                     ? Model.mountPercent(root.primaryStorage())
-                    : root.gpuMemoryPercent()) / 100
+                    : tile.modelData === "memory" ? root.memoryUsage
+                    : root.gpuMemoryPercent())) / 100
                   height: parent.height
                   radius: parent.radius
-                  color: tile.modelData === "storage" && root.tileValueIsUrgent("storage") ? Color.urgent : Color.accent
+                  color: (tile.modelData === "storage" || tile.modelData === "memory") && root.tileValueIsUrgent(tile.modelData) ? Color.urgent : Color.accent
                 }
               }
 
@@ -125,8 +127,8 @@ ColumnLayout {
                 // the text.
                 anchors.top: root.moduleGraphUsesStrip ? undefined : parent.top
                 height: root.moduleGraphUsesStrip ? tile.stripHeight : undefined
-                anchors.bottom: tile.modelData === "gpu" && tileBar.visible ? tileBar.top : parent.bottom
-                anchors.bottomMargin: tile.modelData === "gpu" && tileBar.visible ? Style.spacing.xxs : 0
+                anchors.bottom: tileBar.visible ? tileBar.top : parent.bottom
+                anchors.bottomMargin: tileBar.visible ? Style.spacing.xxs : 0
                 visible: tile.graphVisible && !root.modulesLine
                 opacity: root.modulesPico ? 0.62 : root.modulesNano ? 0.64 : root.modulesMicro ? 0.66
                   : root.modulesMinimal ? 0.68 : root.modulesDense ? 0.72 : root.modulesCompact ? 0.62 : 0.58
@@ -209,7 +211,7 @@ ColumnLayout {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.bottom: tile.modelData === "storage" || tile.modelData === "gpu"
+                anchors.bottom: tileBar.visible
                   ? tileBar.top : parent.bottom
                 anchors.leftMargin: root.modulesNano ? 4 : root.modulesMicro ? Style.spacing.xxs : Style.spacing.xs
                 anchors.rightMargin: root.modulesNano ? Style.spacing.xxs : root.modulesMicro ? Style.spacing.xxs : Style.spacing.xs
@@ -263,12 +265,12 @@ ColumnLayout {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.bottom: tile.modelData === "storage" || tile.modelData === "gpu"
+                anchors.bottom: tileBar.visible
                   ? tileBar.top : parent.bottom
                 anchors.leftMargin: root.modulesCompact ? Style.spacing.sm : Style.spacing.sm
                 anchors.rightMargin: root.modulesCompact ? Style.spacing.sm : Style.spacing.sm
                 anchors.topMargin: Style.spacing.sm
-                anchors.bottomMargin: tile.modelData === "storage" || tile.modelData === "gpu"
+                anchors.bottomMargin: tileBar.visible
                   ? Style.space(16) : Style.spacing.sm
                 spacing: root.modulesCompact ? 1 : 1
                 z: 2

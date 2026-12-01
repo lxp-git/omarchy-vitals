@@ -565,7 +565,7 @@ Ui.Panel {
     if (moduleDensity >= 3) return Style.space(32)
     if (moduleDensity >= 2) return Style.space(42)
     if (moduleDensity >= 1) return Style.space(58)
-    return moduleName === "gpu" || moduleName === "storage" ? Style.space(108) : Style.space(94)
+    return moduleName === "gpu" || moduleName === "storage" || moduleName === "memory" ? Style.space(108) : Style.space(94)
   }
 
   function graphStrokeColor(moduleName, values, opacity) {
