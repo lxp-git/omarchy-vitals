@@ -58,6 +58,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 - `barTooltip`: `false` (default) hides the hover preview. Set `true` to show it. The preview prefers IPv4 so a long IPv6 address does not stretch the bubble.
 - `cpuCoreViewMode`: `bar`, `fill`, or `spark`
 - `pollIntervalMs`: 500–15000 ms (default 3000)
+- `processCpuScale`: `"machine"` (default) shows process CPU as a share of the whole machine, matching the CPU tile. `"core"` shows a share of one core, like `top`. Also toggled by right-clicking the CPU column header.
 - `processGroupByName`: `true` shows processes with the same name as one row (default `false`). Also toggled with **Group by name** above the process list.
 - `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found. You can also pick it from the dashboard: right-click the storage tile, then click a mount.
 

@@ -187,13 +187,16 @@ ColumnLayout {
               Ui.Button {
                 width: parent.width
                 height: parent.height
-                text: root.sortLabel("CPU", "cpu")
+                text: root.sortLabel(root.processCpuScale === "core" ? "CORE" : "CPU", "cpu")
                 fontSize: Style.font.caption
                 horizontalPadding: root.processHeaderPadX
                 verticalPadding: root.processHeaderPadY
                 selected: root.processSort === "cpu"
-                tooltipText: "Sort processes by cpu"
+                tooltipText: root.processCpuScale === "core"
+                  ? "CPU as a share of one core · Left click: sort · Right click: share of whole machine"
+                  : "CPU as a share of the whole machine · Left click: sort · Right click: share of one core"
                 onClicked: root.toggleProcessSort("cpu")
+                onRightClicked: root.toggleProcessCpuScale()
               }
             }
 
@@ -216,6 +219,7 @@ ColumnLayout {
             }
 
             Item {
+              Layout.leftMargin: root.processColumnPidGap
               Layout.preferredWidth: root.processColumnPidWidth
               Layout.maximumWidth: root.processColumnPidWidth
               Layout.fillHeight: true
@@ -323,7 +327,7 @@ ColumnLayout {
                   }
                   Text {
                     text: root.processCpuLabel(processRow.proc)
-                    color: root.usageIsUrgent(processRow.isGroup ? processRow.proc.cpuMax : root.processCpuPercent(processRow.proc)) ? Color.urgent : root.barForeground
+                    color: root.processCpuUrgent(processRow.proc) ? Color.urgent : root.barForeground
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
@@ -339,6 +343,7 @@ ColumnLayout {
                   }
                   Text {
                     text: processRow.isGroup ? "" : String(processRow.proc.pid || "")
+                    Layout.leftMargin: root.processColumnPidGap
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -449,7 +454,7 @@ ColumnLayout {
                     }
                     Text {
                       text: root.processCpuLabel(memberRow.modelData)
-                      color: root.usageIsUrgent(root.processCpuPercent(memberRow.modelData)) ? Color.urgent : root.barForeground
+                      color: root.processCpuUrgent(memberRow.modelData) ? Color.urgent : root.barForeground
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
@@ -465,6 +470,7 @@ ColumnLayout {
                     }
                     Text {
                       text: String(memberRow.modelData.pid || "")
+                      Layout.leftMargin: root.processColumnPidGap
                       color: root.mutedText
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption

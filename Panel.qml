@@ -117,6 +117,10 @@ Ui.Panel {
   property var filteredProcesses: []
   property var processSlots: []
   readonly property bool processGroupByName: setting("processGroupByName", false) === true
+  // "machine": process CPU as a share of the whole machine, matching the CPU
+  // tile. "core": share of one core, like top (a busy thread reads ~100%).
+  readonly property string processCpuScale: setting("processCpuScale", "machine") === "core" ? "core" : "machine"
+  property int processCoreCount: 1
   property bool processRebuildPending: false
   property int processMetricsEpoch: 0
   property bool processListScrollLocked: false
@@ -188,6 +192,8 @@ Ui.Panel {
   readonly property int processColumnCpuWidth: Style.space(56)
   readonly property int processColumnMemWidth: Style.space(72)
   readonly property int processColumnPidWidth: Style.space(44)
+  // Extra gap before PID so memory and PID values do not read as one.
+  readonly property int processColumnPidGap: Style.space(10)
   // Wide enough for the jump-to-top/bottom buttons, which sit at the ends
   // of the scrollbar track instead of over the PID column.
   readonly property int processListScrollGutter: Style.space(24)
@@ -1384,7 +1390,7 @@ Ui.Panel {
     var label = networkUsedInterfaceLabel()
     if (label) parts.push(label)
     var iface = networkUsedInterface()
-    var address = networkInterfaceAddress(iface) || localIpAddress
+    var address = networkInterfaceAddress(iface, true) || localIpAddress
     if (address) parts.push(address)
     if (!parts.length) return "Local IP unavailable"
     return parts.join(" · ")
@@ -1523,6 +1529,7 @@ Ui.Panel {
       var meta = rows[0].split("\t")
       systemCpuTimes = Number(meta[1]) || 0
       coreCount = Math.max(1, Number(meta[2]) || coreCount)
+      if (processCoreCount !== coreCount) processCoreCount = coreCount
       startIndex = 1
     }
     var deltaSystem = 0
@@ -2153,6 +2160,11 @@ Ui.Panel {
     return mounts.length ? mounts[0] : null
   }
 
+  function diskCountLabel() {
+    var n = diskDevices.length
+    return n ? n + (n === 1 ? " physical disk" : " physical disks") : "No physical disk counter"
+  }
+
   function diskDeviceLabel() {
     return diskDevices.length ? diskDevices.join(", ") : "No physical disk counter"
   }
@@ -2512,13 +2524,31 @@ Ui.Panel {
     return String(process && process.memoryCalculation || "rss") === "pss" ? "PSS" : "RSS"
   }
 
+  // Collected values are per core; scale them for display.
+  function processCpuScaled(value) {
+    var cpu = Number(value) || 0
+    return processCpuScale === "machine" ? cpu / Math.max(1, processCoreCount) : cpu
+  }
+
   function processCpuPercent(process) {
     processMetricsEpoch
-    return Number(process && process.cpu) || 0
+    return processCpuScaled(process && process.cpu)
   }
 
   function processCpuLabel(process) {
     return processCpuPercent(process).toFixed(1) + "%"
+  }
+
+  // Red means real pressure in the scale shown: most of the machine, or
+  // (per core) one process pegging a core.
+  function processCpuUrgent(process) {
+    if (!process) return false
+    if (processCpuScale === "core" && process.isGroup) return usageIsUrgent(process.cpuMax)
+    return usageIsUrgent(processCpuPercent(process))
+  }
+
+  function toggleProcessCpuScale() {
+    persistSettings({ processCpuScale: processCpuScale === "machine" ? "core" : "machine" })
   }
 
   // `ps comm` is limited to 15 characters on Linux. When it was cut short
@@ -2914,7 +2944,7 @@ Ui.Panel {
   }
 
   function processTreeStats(proc) {
-    var cpu = (Number(proc && proc.cpu) || 0).toFixed(1) + "%"
+    var cpu = processCpuPercent(proc).toFixed(1) + "%"
     var mem = Model.formatMemory(processMemoryKB(proc))
     return processTreePadLeft(cpu, 6) + "  " + processTreePadLeft(mem, 8)
   }

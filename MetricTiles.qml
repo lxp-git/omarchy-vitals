@@ -37,7 +37,7 @@ ColumnLayout {
               readonly property bool graphable: modelData === "cpu" || modelData === "memory" || modelData === "network" || modelData === "disk" || modelData === "gpu"
               readonly property bool graphVisible: tile.graphable && root.moduleGraphEnabled(tile.modelData)
               readonly property string heading: modelData === "cpu" ? "CPU"
-                : modelData === "memory" ? "MEM"
+                : modelData === "memory" ? "MEMORY"
                 : modelData === "network" ? "NETWORK"
                 : modelData === "disk" ? "DISK I/O" : modelData === "gpu" ? "GPU" : "STORAGE"
               readonly property string value: modelData === "cpu" ? Math.round(root.cpuUsage) + "%"
@@ -52,7 +52,7 @@ ColumnLayout {
               readonly property string detail: modelData === "cpu" ? (root.cpuTemperature > 0 ? Math.round(root.cpuTemperature) + "°C · cores " + (root.cpuCoresExpanded ? "⌃" : "⌄") : "cores " + (root.cpuCoresExpanded ? "⌃" : "⌄"))
                 : modelData === "memory" ? root.memoryDetail()
                 : modelData === "network" ? root.networkTileDetail()
-                : modelData === "disk" ? "Physical disks: " + root.diskDeviceLabel()
+                : modelData === "disk" ? root.diskCountLabel()
                 : modelData === "gpu" ? (root.gpuName || "Detecting GPU…")
                 : modelData === "storage" && root.primaryStorage() ? (root.primaryStorage().mount === "/" ? "Root volume · " : "Volume · ") + root.primaryStorage().mount : ""
               readonly property string secondDetail: modelData === "gpu"
