@@ -2762,8 +2762,11 @@ Ui.Panel {
   }
 
   function processTreeBlockText(pid) {
-    var rows = processTreeRows(pid)
-    if (!rows.length) return ""
+    return processTreeBlockTextFromRows(processTreeRows(pid))
+  }
+
+  function processTreeBlockTextFromRows(rows) {
+    if (!rows || !rows.length) return ""
     var labels = []
     for (var labelIndex = 0; labelIndex < rows.length; labelIndex++)
       labels.push(processTreeLine(rows[labelIndex]))
