@@ -12,41 +12,62 @@ ColumnLayout {
   property alias searchInput: processSearchInput
   property alias listView: processList
 
-  // Column header for a number column: right-aligned over its values, with
-  // an optional unit switch just before the label that shows on hover.
-  // Right-clicking the label also flips the unit.
+  // Column header that sorts the list. It is sized for its label plus the
+  // sort arrow at all times, with the label left-aligned inside, so the
+  // label, hover box and active background stay put whether or not the
+  // column is sorted. Number columns sit right-aligned over their values,
+  // with an optional unit switch (⇄) just before the label on hover;
+  // right-clicking the label also flips the unit.
   component SortHeader: Item {
     id: header
     property var panel
     property string label: ""
     property string sortKey: ""
     property string switchTooltip: ""
+    property bool alignLeft: false
     readonly property bool hasSwitch: switchTooltip !== ""
     signal switchClicked()
     Layout.fillHeight: true
 
     HoverHandler { id: headerHover }
 
+    TextMetrics {
+      id: labelMetrics
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      text: header.label + " ↓"
+    }
+
     Row {
-      anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.spacing.xxs
+      anchors.left: header.alignLeft ? parent.left : undefined
+      anchors.right: header.alignLeft ? undefined : parent.right
+      // Pull the button's padding past the column edge so the label's
+      // arrow slot lines up with the right edge of the values.
+      anchors.leftMargin: header.alignLeft ? -header.panel.processHeaderPadX : 0
+      anchors.rightMargin: header.alignLeft ? 0 : -header.panel.processHeaderPadX
+      spacing: 0
 
       Ui.Button {
         visible: header.hasSwitch
         opacity: headerHover.hovered ? 1 : 0
         enabled: headerHover.hovered
         anchors.verticalCenter: parent.verticalCenter
+        height: sortButton.height
         iconText: "󰓡"
         iconSize: Style.font.caption
         horizontalPadding: Style.spacing.xxs
-        verticalPadding: header.panel.processHeaderPadY
+        verticalPadding: 0
         foreground: header.panel.mutedText
         tooltipText: header.switchTooltip
         onClicked: header.switchClicked()
       }
       Ui.Button {
+        id: sortButton
         anchors.verticalCenter: parent.verticalCenter
+        width: Math.ceil(labelMetrics.advanceWidth) + header.panel.processHeaderPadX * 2 + 2
+        leftAlign: true
         text: header.panel.sortLabel(header.label, header.sortKey)
         fontSize: Style.font.caption
         horizontalPadding: header.panel.processHeaderPadX
@@ -57,7 +78,6 @@ ColumnLayout {
       }
     }
   }
-  Layout.fillWidth: true
 
         Rectangle {
           id: splitHandle
@@ -230,21 +250,13 @@ ColumnLayout {
             anchors.rightMargin: root.processListScrollGutter
             spacing: Style.spacing.sm
 
-            Item {
+            SortHeader {
+              panel: root
+              label: "NAME"
+              sortKey: "name"
+              alignLeft: true
               Layout.fillWidth: true
               Layout.minimumWidth: 0
-              Layout.fillHeight: true
-              Ui.Button {
-                width: parent.width
-                height: parent.height
-                text: root.sortLabel("NAME", "name")
-                fontSize: Style.font.caption
-                horizontalPadding: root.processHeaderPadX
-                verticalPadding: root.processHeaderPadY
-                selected: root.processSort === "name"
-                leftAlign: true
-                onClicked: root.toggleProcessSort("name")
-              }
             }
 
             SortHeader {
