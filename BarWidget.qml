@@ -52,8 +52,16 @@ BarWidget {
   readonly property real openPanelIndicatorWidth: metricsWidth
 
   readonly property var barMetricList: panelLoader.item ? panelLoader.item.barMetrics : []
-  readonly property real slotGap: Style.spaceReal(root.vertical ? 2 : 8)
-  readonly property real metricsWidth: {
+  // Icon-to-value gap is kept well under the gap between metrics, so each
+  // icon reads as belonging to its own value.
+  readonly property real iconGap: Style.spaceReal(4)
+  readonly property real slotGap: Style.spaceReal(root.vertical ? 2 : 12)
+  // Metrics are packed at their natural widths and centered in a width
+  // reserved for typical values, so spacing between them stays even while
+  // the widget (and the bar around it) does not shift as values change.
+  // Values wider than the reservation (a 100% reading) grow the widget.
+  readonly property real metricsWidth: Math.max(reservedWidth, Math.ceil(metricsGrid.implicitWidth))
+  readonly property real reservedWidth: {
     void fontMetrics.font.family
     void fontMetrics.font.pixelSize
     var metrics = barMetricList
@@ -79,17 +87,21 @@ BarWidget {
     font.pixelSize: Style.font.body
   }
 
-  function slotSample(metric) {
-    var icon = panelLoader.item ? panelLoader.item.barIcon(metric) : ""
-    if (metric === "network") return icon + " ↓1023M ↑1023M"
-    if (metric === "disk") return icon + " R1023M W1023M"
-    return icon + " 100%"
+  function valueSample(metric) {
+    if (metric === "network") return "↓1023M ↑1023M"
+    if (metric === "disk") return "R1023M W1023M"
+    return "99%"
+  }
+
+  function textWidth(text) {
+    var w = fontMetrics.advanceWidth(text)
+    if (!(w > 0)) w = text.length * Math.max(1, fontMetrics.averageCharacterWidth)
+    return w
   }
 
   function slotWidth(metric) {
-    var w = fontMetrics.advanceWidth(slotSample(metric))
-    if (!(w > 0)) w = slotSample(metric).length * Math.max(1, fontMetrics.averageCharacterWidth)
-    return Math.ceil(w)
+    var icon = panelLoader.item ? panelLoader.item.barIcon(metric) : ""
+    return Math.ceil(textWidth(icon) + iconGap + textWidth(valueSample(metric)))
   }
 
   onBarChanged: injectPanel()
@@ -140,27 +152,34 @@ BarWidget {
       id: metricsRepeater
       model: root.barMetricList
 
-      Item {
+      Row {
         id: slot
         required property var modelData
-        width: root.slotWidth(modelData)
+        spacing: root.iconGap
         height: fontMetrics.height
-        implicitWidth: width
-        implicitHeight: height
-        clip: true
 
         Text {
-          anchors.fill: parent
           text: {
             void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
-            if (!panelLoader.item) return ""
-            return panelLoader.item.barIcon(slot.modelData) + " " + panelLoader.item.barMetricValueFromSnapshot(slot.modelData)
+            return panelLoader.item ? panelLoader.item.barIcon(slot.modelData) : ""
           }
+          height: parent.height
           color: root.bar ? root.bar.barForeground : Color.foreground
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           renderType: Text.NativeRendering
-          horizontalAlignment: Text.AlignLeft
+          verticalAlignment: Text.AlignVCenter
+        }
+        Text {
+          text: {
+            void (panelLoader.item ? panelLoader.item.barMetricDisplayText : "")
+            return panelLoader.item ? panelLoader.item.barMetricValueFromSnapshot(slot.modelData) : ""
+          }
+          height: parent.height
+          color: root.bar ? root.bar.barForeground : Color.foreground
+          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          font.pixelSize: Style.font.body
+          renderType: Text.NativeRendering
           verticalAlignment: Text.AlignVCenter
           elide: Text.ElideNone
         }
