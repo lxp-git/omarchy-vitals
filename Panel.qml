@@ -3620,21 +3620,28 @@ Ui.Panel {
         anchors.right: parent.right
         spacing: Style.spacing.sm
 
+        // Header. Its text starts where the tile text does and its last
+        // icon ends where the tiles' corner icons do, so the header and
+        // the grid share one set of edges.
         RowLayout {
           Layout.fillWidth: true
-          spacing: Style.spacing.sm
+          Layout.leftMargin: Style.spacing.sm
+          Layout.rightMargin: Style.spacing.xxs
+          Layout.bottomMargin: Style.spacing.xxs
+          spacing: Style.spacing.xxs
 
           ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
-            // Context, not data: the tiles below carry the readings, so
-            // the CPU model and uptime stay small.
+            // The panel's title: one step above the tile headings, below
+            // the tile values, so the readings stay the loudest thing.
             Text {
               Layout.fillWidth: true
               text: root.cpuModelShort() || "Vitals"
               color: root.barForeground
               font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
+              font.pixelSize: Style.font.body
+              font.weight: Font.DemiBold
               elide: Text.ElideRight
             }
             Text {
@@ -3654,8 +3661,11 @@ Ui.Panel {
           }
           Ui.Button {
             id: pollButton
-            text: root.pollIntervalShortLabel(root.pollInterval) + " ▾"
+            // Same caret as the tiles' expandable headings.
+            text: root.pollIntervalShortLabel(root.pollInterval) + " ⌄"
             fontSize: Style.font.caption
+            horizontalPadding: Style.spacing.xs
+            verticalPadding: Style.spacing.xs
             foreground: root.mutedText
             selected: pollMenu.opened
             tooltipText: "Update interval"
@@ -3697,6 +3707,10 @@ Ui.Panel {
           }
           Ui.Button {
             iconText: "󰑐"
+            iconSize: Style.font.body
+            horizontalPadding: Style.spacing.xs
+            verticalPadding: Style.spacing.xs
+            foreground: root.mutedText
             tooltipText: "Refresh now"
             onClicked: root.refreshNow()
           }
