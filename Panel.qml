@@ -179,19 +179,23 @@ Ui.Panel {
   // useful at different sizes. Values are persisted with the widget settings.
   readonly property int minimumModuleGridHeight: 54
   property int moduleGridHeight: {
-    var configured = Number(setting("moduleGridHeight", 300))
-    return isFinite(configured) ? Math.max(minimumModuleGridHeight, Math.min(560, Math.round(configured))) : 300
+    var configured = Number(setting("moduleGridHeight", defaultModuleGridHeight))
+    return isFinite(configured) ? Math.max(minimumModuleGridHeight, Math.min(560, Math.round(configured))) : defaultModuleGridHeight
   }
   property int processListHeight: {
     var configured = Number(setting("processListHeight", defaultProcessListHeight))
     return isFinite(configured) ? Math.max(120, Math.round(configured)) : defaultProcessListHeight
   }
-  readonly property int defaultModuleGridHeight: 300
+  // Compact tiles by default (graph strip on top, text under it); the
+  // height saved from the roomy 300 px layout goes to the process list,
+  // so the panel keeps its size. Drag the divider for other densities.
+  readonly property int defaultModuleGridHeight: 240
+  readonly property int moduleGridHeightSavedForList: 60
   // Process rows are one line of text, so they stay compact; the list keeps
   // its earlier default height and shows more rows in it.
   readonly property int processRowContentHeight: Style.space(28)
   readonly property int processRowStride: processRowContentHeight + Style.spacing.xs
-  readonly property int defaultProcessListHeight: (Style.space(38) + Style.spacing.xs) * 5 - Style.spacing.xs
+  readonly property int defaultProcessListHeight: (Style.space(38) + Style.spacing.xs) * 5 - Style.spacing.xs + moduleGridHeightSavedForList
   readonly property int processColumnCpuWidth: Style.space(64)
   readonly property int processColumnMemWidth: Style.space(80)
   // Width kept at the start of the CPU and memory headers for their unit

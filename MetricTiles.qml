@@ -271,7 +271,9 @@ ColumnLayout {
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
                 }
-                Item { visible: !root.moduleGraphUsesStrip; Layout.fillHeight: true }
+                // Push the value to the bottom only when a graph fills the
+                // tile behind it; otherwise keep it under the label.
+                Item { visible: !root.moduleGraphUsesStrip && tile.graphVisible; Layout.fillHeight: true }
                 Text {
                   text: tile.value
                   color: tile.modelData === "cpu" || tile.modelData === "memory" || tile.modelData === "storage"
@@ -280,7 +282,7 @@ ColumnLayout {
                     ? Color.urgent
                     : root.barForeground
                   font.family: Style.font.family
-                  font.pixelSize: root.modulesCompact
+                  font.pixelSize: root.modulesDense
                     ? Style.font.bodySmall : Style.font.subtitle
                   font.weight: Font.DemiBold
                   elide: Text.ElideRight
