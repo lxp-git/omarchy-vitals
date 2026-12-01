@@ -47,7 +47,8 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
   },
   "moduleGridHeight": 300,
   "processListHeight": 255,
-  "pollIntervalMs": 3000
+  "pollIntervalMs": 3000,
+  "storageMount": "/"
 }
 ```
 
@@ -57,6 +58,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 - `barTooltip`: `false` (default) hides the hover preview. Set `true` to show it. The preview prefers IPv4 so a long IPv6 address does not stretch the bubble.
 - `cpuCoreViewMode`: `bar`, `fill`, or `spark`
 - `pollIntervalMs`: 500–15000 ms (default 3000)
+- `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found. You can also pick it from the dashboard: right-click the storage tile, then click a mount.
 
 ## Controls
 
@@ -67,6 +69,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 | **Dashboard** | Left-click tile | Expand/collapse |
 | | Middle-click tile | Pin or unpin on the bar (at least one stays) |
 | | Right-click tile | Toggle sparkline (CPU, memory, network, disk, GPU) |
+| | Right-click storage tile | Open the mount list; click a mount to report it |
 | | Click **−** / **+** | Slow down or speed up polling |
 | | Click **↻** | Refresh now |
 

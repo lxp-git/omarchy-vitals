@@ -237,9 +237,11 @@ ColumnLayout {
             anchors.fill: parent
             clip: true
             spacing: Style.spacing.xs
+            // Rows are fixed slots: slot i shows the i-th process. A refresh
+            // changes what slots show and adds or drops slots at the end, but
+            // never moves rows, which left delegates overlapping mid-scroll.
             model: ScriptModel {
-              objectProp: "pid"
-              values: root.filteredProcesses
+              values: root.processSlots
             }
             reuseItems: true
             cacheBuffer: Style.space(160)
@@ -247,23 +249,35 @@ ColumnLayout {
             add: null
             remove: null
             onMovementStarted: root.captureProcessScroll(true)
-            onMovementEnded: root.captureProcessScroll(true)
+            onMovementEnded: {
+              root.captureProcessScroll(true)
+              root.flushPendingProcessRebuild()
+            }
             onContentYChanged: {
               if (root.processListRestoringScroll) return
               root.captureProcessScroll(false)
             }
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOn }
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {
+              policy: ScrollBar.AlwaysOn
+              topPadding: root.processListScrollGutter + Style.space(2)
+              bottomPadding: root.processListScrollGutter + Style.space(2)
+            }
 
           delegate: Rectangle {
             id: processRow
-            required property var modelData
             required property int index
+            readonly property var proc: root.filteredProcesses[index] || ({})
             width: processList.width - Style.spacing.xs
-            readonly property bool expanded: root.expandedPid === String(modelData.pid || "")
-            readonly property bool manageable: root.processCanBeManaged(modelData)
+            readonly property bool expanded: root.expandedPid === String(proc.pid || "")
+            readonly property bool manageable: root.processCanBeManaged(proc)
+            // The tree walks every process, so build it only for the row
+            // whose tree is open, not for each row as it scrolls into view.
+            readonly property bool treeOpen: root.processTreePid === String(proc.pid || "")
+            readonly property var treeRows: treeOpen ? root.processTreeRows(proc.pid) : []
             implicitHeight: rowHeader.implicitHeight
               + (expanded ? details.implicitHeight + Style.spacing.xs : 0)
-              + (root.processTreePid === String(modelData.pid || "") ? treeDetails.implicitHeight + Style.spacing.xs : 0)
+              + (treeOpen ? treeDetails.implicitHeight + Style.spacing.xs : 0)
             radius: Style.cornerRadius
             color: rowMouse.containsMouse ? Util.alpha(root.barForeground, 0.08) : "transparent"
             border.width: rowMouse.containsMouse ? 1 : 0
@@ -291,7 +305,7 @@ ColumnLayout {
                   }
                   Text {
                     Layout.fillWidth: true
-                    text: root.processDisplayName(processRow.modelData)
+                    text: root.processDisplayName(processRow.proc)
                     textFormat: Text.PlainText
                     color: root.barForeground
                     font.family: Style.font.family
@@ -299,15 +313,15 @@ ColumnLayout {
                     elide: Text.ElideRight
                   }
                   Text {
-                    text: root.processCpuLabel(processRow.modelData)
-                    color: root.usageIsUrgent(root.processCpuPercent(processRow.modelData)) ? Color.urgent : root.barForeground
+                    text: root.processCpuLabel(processRow.proc)
+                    color: root.usageIsUrgent(root.processCpuPercent(processRow.proc)) ? Color.urgent : root.barForeground
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
                     Layout.preferredWidth: root.processColumnCpuWidth
                   }
                   Text {
-                    text: Model.formatMemory(root.processMemoryKB(processRow.modelData))
+                    text: Model.formatMemory(root.processMemoryKB(processRow.proc))
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -315,7 +329,7 @@ ColumnLayout {
                     Layout.preferredWidth: root.processColumnMemWidth
                   }
                   Text {
-                    text: String(processRow.modelData.pid || "")
+                    text: String(processRow.proc.pid || "")
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -330,7 +344,7 @@ ColumnLayout {
                   acceptedButtons: Qt.LeftButton | Qt.RightButton
                   cursorShape: Qt.PointingHandCursor
                   onClicked: function(mouse) {
-                    var pid = String(processRow.modelData.pid || "")
+                    var pid = String(processRow.proc.pid || "")
                     root.captureProcessScroll(true)
                     if (mouse.button === Qt.RightButton) root.toggleProcessTree(pid)
                     else root.expandedPid = processRow.expanded ? "" : pid
@@ -348,7 +362,7 @@ ColumnLayout {
                 spacing: Style.spacing.xs
                 Text {
                   Layout.fillWidth: true
-                  text: processRow.modelData.fullCommand || processRow.modelData.command || ""
+                  text: processRow.proc.fullCommand || processRow.proc.command || ""
                   textFormat: Text.PlainText
                   color: root.mutedText
                   font.family: Style.font.family
@@ -360,7 +374,7 @@ ColumnLayout {
                 Text {
                   visible: text !== ""
                   Layout.fillWidth: true
-                  text: root.processGpuDetails(processRow.modelData.pid)
+                  text: processRow.expanded ? root.processGpuDetails(processRow.proc.pid) : ""
                   textFormat: Text.PlainText
                   color: root.mutedText
                   font.family: Style.font.family
@@ -370,7 +384,7 @@ ColumnLayout {
                 RowLayout {
                   Layout.fillWidth: true
                   Text {
-                    text: "PID " + String(processRow.modelData.pid || "--") + " · PPID " + String(processRow.modelData.ppid || "--") + " · " + root.processMemoryLabel(processRow.modelData)
+                    text: "PID " + String(processRow.proc.pid || "--") + " · PPID " + String(processRow.proc.ppid || "--") + " · " + root.processMemoryLabel(processRow.proc)
                     textFormat: Text.PlainText
                     color: root.mutedText
                     font.family: Style.font.family
@@ -383,7 +397,7 @@ ColumnLayout {
                     fontSize: Style.font.caption
                     foreground: Color.urgent
                     bordered: true
-                    onClicked: root.requestProcessAction(processRow.modelData, false)
+                    onClicked: root.requestProcessAction(processRow.proc, false)
                   }
                   Ui.Button {
                     visible: processRow.manageable
@@ -391,14 +405,14 @@ ColumnLayout {
                     fontSize: Style.font.caption
                     foreground: Color.urgent
                     bordered: true
-                    onClicked: root.requestProcessAction(processRow.modelData, true)
+                    onClicked: root.requestProcessAction(processRow.proc, true)
                   }
                 }
               }
 
               ColumnLayout {
                 id: treeDetails
-                visible: root.processTreePid === String(processRow.modelData.pid || "")
+                visible: processRow.treeOpen
                 Layout.fillWidth: true
                 Layout.leftMargin: Style.spacing.lg
                 Layout.rightMargin: Style.spacing.lg
@@ -414,8 +428,8 @@ ColumnLayout {
                 }
                 Text {
                   Layout.fillWidth: true
-                  visible: root.processTreeRows(processRow.modelData.pid).length > 0
-                  text: root.processTreeBlockText(processRow.modelData.pid)
+                  visible: processRow.treeRows.length > 0
+                  text: processRow.treeRows.length ? root.processTreeBlockTextFromRows(processRow.treeRows) : ""
                   textFormat: Text.PlainText
                   color: root.barForeground
                   font.family: root.processTreeFontFamily
@@ -427,7 +441,7 @@ ColumnLayout {
                   wrapMode: Text.NoWrap
                 }
                 Text {
-                  visible: root.processTreeRows(processRow.modelData.pid).length === 0
+                  visible: processRow.treeOpen && processRow.treeRows.length === 0
                   text: "No parent or child processes in the current snapshot"
                   color: root.mutedText
                   font.family: Style.font.family
@@ -455,8 +469,12 @@ ColumnLayout {
             z: 3
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.rightMargin: root.processJumpInset
-            anchors.topMargin: root.processJumpInset
+            anchors.rightMargin: 0
+            anchors.topMargin: 0
+            width: root.processListScrollGutter
+            height: root.processListScrollGutter
+            horizontalPadding: 0
+            verticalPadding: 0
             iconText: "↑"
             iconSize: Style.font.body
             tooltipText: "Scroll to first process"
@@ -471,8 +489,12 @@ ColumnLayout {
             z: 3
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.rightMargin: root.processJumpInset
-            anchors.bottomMargin: root.processJumpInset
+            anchors.rightMargin: 0
+            anchors.bottomMargin: 0
+            width: root.processListScrollGutter
+            height: root.processListScrollGutter
+            horizontalPadding: 0
+            verticalPadding: 0
             iconText: "↓"
             iconSize: Style.font.body
             tooltipText: "Scroll to last process"
