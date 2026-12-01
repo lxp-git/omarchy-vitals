@@ -334,7 +334,9 @@ ColumnLayout {
 
           RowLayout {
             anchors.fill: parent
-            anchors.rightMargin: root.processListScrollGutter
+            // Rows are narrower than the list by the same amount; match it
+            // so header labels end exactly over their values.
+            anchors.rightMargin: root.processListScrollGutter + Style.spacing.xs
             spacing: Style.spacing.sm
 
             SortHeader {
