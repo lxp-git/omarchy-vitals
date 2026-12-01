@@ -116,6 +116,7 @@ Ui.Panel {
   property bool processSortAscending: false
   property var filteredProcesses: []
   property var processSlots: []
+  readonly property bool processGroupByName: setting("processGroupByName", false) === true
   property bool processRebuildPending: false
   property int processMetricsEpoch: 0
   property bool processListScrollLocked: false
@@ -128,8 +129,10 @@ Ui.Panel {
   property string processTreePid: ""
 
   property var pendingProcess: null
+  // [{ pid, starttime }] signalled by the pending action: one process, or
+  // every member of a group.
+  property var pendingTargets: []
   property bool pendingForceKill: false
-  property string pendingStarttime: ""
   property string actionMessage: ""
   property var procDeadlineAt: ({})
   property var procStopAt: ({})
@@ -182,8 +185,8 @@ Ui.Panel {
   readonly property int defaultModuleGridHeight: 300
   readonly property int processRowStride: Style.space(38) + Style.spacing.xs
   readonly property int defaultProcessListHeight: processRowStride * 5 - Style.spacing.xs
-  readonly property int processColumnCpuWidth: Style.space(50)
-  readonly property int processColumnMemWidth: Style.space(64)
+  readonly property int processColumnCpuWidth: Style.space(56)
+  readonly property int processColumnMemWidth: Style.space(72)
   readonly property int processColumnPidWidth: Style.space(44)
   // Wide enough for the jump-to-top/bottom buttons, which sit at the ends
   // of the scrollbar track instead of over the PID column.
@@ -1530,7 +1533,7 @@ Ui.Panel {
     var seen = ({})
     for (var index = startIndex; index < rows.length; index++) {
       var fields = rows[index].split("\t")
-      if (fields.length < 9) continue
+      if (fields.length < 10) continue
       var pid = Number(fields[0]) || 0
       if (!pid) continue
       var key = String(pid)
@@ -1539,9 +1542,10 @@ Ui.Panel {
       var starttime = String(fields[5] || "").trim()
       if (!/^[0-9]+$/.test(starttime)) continue
       var rss = Number(fields[6]) || 0
+      var sharedKB = Math.min(rss, Number(fields[7]) || 0)
       var pss = processPssByPid[key] || 0
-      var rawCommand = fields[7]
-      var rawArgs = fields[8]
+      var rawCommand = fields[8]
+      var rawArgs = fields[9]
       var proc = processRecordsByPid[key]
       // Most rows are unchanged between refreshes: reuse their cleaned
       // strings and display name instead of rebuilding them.
@@ -1559,6 +1563,7 @@ Ui.Panel {
           cpu: cpu,
           starttime: starttime,
           rssKB: rss,
+          sharedKB: sharedKB,
           pssKB: pss,
           memoryKB: pss > 0 ? pss : rss,
           memoryCalculation: pss > 0 ? "pss" : "rss",
@@ -1576,6 +1581,7 @@ Ui.Panel {
         proc.cpu = cpu
         proc.starttime = starttime
         proc.rssKB = rss
+        proc.sharedKB = sharedKB
         proc.pssKB = pss
         proc.memoryKB = pss > 0 ? pss : rss
         proc.memoryCalculation = pss > 0 ? "pss" : "rss"
@@ -1593,6 +1599,7 @@ Ui.Panel {
         cpu: cpu,
         starttime: proc.starttime,
         rssKB: proc.rssKB,
+        sharedKB: proc.sharedKB,
         pssKB: proc.pssKB,
         memoryKB: proc.memoryKB,
         memoryCalculation: proc.memoryCalculation,
@@ -2482,9 +2489,21 @@ Ui.Panel {
   }
   function processMemoryKB(process) {
     if (!process) return 0
+    if (process.isGroup)
+      return processMemoryMode === "pss" && process.pssKB > 0 ? process.pssKB : process.memoryEstimateKB
     if (processMemoryMode === "rss") return Number(process.rssKB || process.memoryKB) || 0
     if (processMemoryMode === "pss") return Number(process.pssKB || process.rssKB || process.memoryKB) || 0
     return Number(process.memoryKB || process.pssKB || process.rssKB) || 0
+  }
+
+  // Group memory in RSS mode (or before PSS arrives) is an estimate: each
+  // member's private memory, plus shared memory counted once.
+  function processMemoryIsEstimate(process) {
+    return !!process && process.isGroup && !(processMemoryMode === "pss" && process.pssKB > 0)
+  }
+
+  function processMemoryText(process) {
+    return (processMemoryIsEstimate(process) ? "≈" : "") + Model.formatMemory(processMemoryKB(process))
   }
 
   function processMemoryLabel(process) {
@@ -2603,8 +2622,8 @@ Ui.Panel {
         if (a === b) return ascending ? left.pid - right.pid : right.pid - left.pid
         return (a < b) === ascending ? -1 : 1
       }
-      a = key === "memory" ? processMemoryKB(left) : Number(key === "pid" ? left.pid : left.cpu) || 0
-      b = key === "memory" ? processMemoryKB(right) : Number(key === "pid" ? right.pid : right.cpu) || 0
+      a = key === "memory" ? processMemoryKB(left) : Number(key === "pid" ? (left.sortPid || left.pid) : left.cpu) || 0
+      b = key === "memory" ? processMemoryKB(right) : Number(key === "pid" ? (right.sortPid || right.pid) : right.cpu) || 0
       return ascending ? a - b : b - a
     })
     return list
@@ -2729,7 +2748,7 @@ Ui.Panel {
   function rebuildProcesses() {
     var source = processes || []
     var filtered = collectFilteredProcesses()
-    var desired = sortProcessArray(filtered.slice())
+    var desired = sortProcessArray(processGroupByName ? groupProcessesByName(filtered) : filtered.slice())
 
     var nextCountLabel = desired.length === source.length
       ? "PROCESSES (" + source.length + ")"
@@ -2742,6 +2761,75 @@ Ui.Panel {
       for (var slot = 0; slot < desired.length; slot++) slots.push(slot)
       processSlots = slots
     }
+  }
+
+  // Processes sharing a display name become one row once there are two or
+  // more of them. A single process stays a plain row.
+  function groupProcessesByName(list) {
+    var byName = ({})
+    var order = []
+    for (var index = 0; index < list.length; index++) {
+      var proc = list[index]
+      var name = processDisplayName(proc)
+      if (!byName[name]) {
+        byName[name] = []
+        order.push(name)
+      }
+      byName[name].push(proc)
+    }
+    var result = []
+    for (var orderIndex = 0; orderIndex < order.length; orderIndex++) {
+      var members = byName[order[orderIndex]]
+      if (members.length === 1) {
+        result.push(members[0])
+        continue
+      }
+      var cpu = 0
+      var cpuMax = 0
+      var rss = 0
+      var privateKB = 0
+      var sharedMax = 0
+      var pss = 0
+      var pssComplete = true
+      var minPid = 0
+      for (var memberIndex = 0; memberIndex < members.length; memberIndex++) {
+        var member = members[memberIndex]
+        var memberCpu = Number(member.cpu) || 0
+        var memberRss = Number(member.rssKB) || 0
+        var memberShared = Math.min(memberRss, Number(member.sharedKB) || 0)
+        cpu += memberCpu
+        cpuMax = Math.max(cpuMax, memberCpu)
+        rss += memberRss
+        privateKB += memberRss - memberShared
+        sharedMax = Math.max(sharedMax, memberShared)
+        if (member.pssKB > 0) pss += member.pssKB
+        else pssComplete = false
+        if (!minPid || member.pid < minPid) minPid = member.pid
+      }
+      var name = order[orderIndex]
+      result.push({
+        isGroup: true,
+        pid: "group:" + name,
+        sortPid: minPid,
+        displayName: name,
+        sortName: members[0].sortName || name.toLowerCase(),
+        command: name,
+        fullCommand: "",
+        username: members[0].username,
+        count: members.length,
+        members: sortProcessArray(members.slice()),
+        cpu: cpu,
+        cpuMax: cpuMax,
+        rssKB: rss,
+        memoryEstimateKB: privateKB + sharedMax,
+        pssKB: pssComplete ? pss : 0
+      })
+    }
+    return result
+  }
+
+  function setProcessGroupByName(enabled) {
+    persistSettings({ processGroupByName: !!enabled })
   }
 
   // Refreshes that land while the list is being scrolled wait until the
@@ -2875,31 +2963,81 @@ Ui.Panel {
     return !!process && Number(process.pid) > 1
   }
 
+  function processActionTarget(process) {
+    if (!processCanBeManaged(process)) return null
+    if (!/^[0-9]+$/.test(String(process.starttime || ""))) return null
+    return { pid: Number(process.pid), starttime: String(process.starttime) }
+  }
+
   function requestProcessAction(process, forceKill) {
-    if (!processCanBeManaged(process)) return
-    if (!/^[0-9]+$/.test(String(process.starttime || ""))) return
+    var target = processActionTarget(process)
+    if (!target) return
     pendingProcess = process
+    pendingTargets = [target]
     pendingForceKill = forceKill
-    pendingStarttime = String(process.starttime)
     confirmDialog.opened = true
   }
 
+  function requestGroupAction(group, forceKill) {
+    if (!group || !group.isGroup) return
+    var targets = []
+    for (var index = 0; index < group.members.length; index++) {
+      var target = processActionTarget(group.members[index])
+      if (target) targets.push(target)
+    }
+    if (!targets.length) return
+    pendingProcess = group
+    pendingTargets = targets
+    pendingForceKill = forceKill
+    confirmDialog.opened = true
+  }
+
+  function pendingActionName() {
+    var process = pendingProcess
+    if (!process) return "process"
+    if (process.isGroup) return clipPlain(process.displayName, 128) + " ×" + pendingTargets.length
+    return clipPlain(process.command || "process", 128) + " (" + process.pid + ")"
+  }
+
+  function pendingActionPrompt() {
+    var process = pendingProcess
+    var verb = pendingForceKill ? "Force kill" : "Terminate"
+    var warning = pendingForceKill ? " Unsaved data may be lost." : ""
+    if (process && process.isGroup)
+      return verb + " all " + pendingTargets.length + " " + String(process.displayName) + " processes?" + warning
+    return verb + " " + String(process && process.command || "this process")
+      + " (PID " + String(process && process.pid || "") + ")?" + warning
+  }
+
   function applyProcessAction() {
-    var pid = Number(pendingProcess && pendingProcess.pid)
-    var starttime = String(pendingStarttime || "")
-    if (!isFinite(pid) || pid <= 1 || !/^[0-9]+$/.test(starttime) || actionProc.running) {
+    var pairs = []
+    var targets = pendingTargets || []
+    for (var index = 0; index < targets.length; index++) {
+      var pid = Number(targets[index].pid)
+      var starttime = String(targets[index].starttime || "")
+      if (!isFinite(pid) || pid <= 1 || !/^[0-9]+$/.test(starttime)) continue
+      pairs.push(pid + ":" + starttime)
+    }
+    if (!pairs.length || actionProc.running) {
       confirmDialog.opened = false
       return
     }
     var sig = pendingForceKill ? "-KILL" : "-TERM"
-    runBoundedShell(actionProc, "actionProc", 2, 256,
-      "pid=" + pid + "; want=" + starttime + "; sig=" + sig + "; "
-      + "raw=$(/usr/bin/head -c 4096 /proc/${pid}/stat) || exit 1; "
+    // Each PID is signalled only if its start time still matches, so a PID
+    // reused by a new process is never hit. Prints how many were signalled;
+    // exits 2 when none matched and 1 when every kill that matched failed.
+    runBoundedShell(actionProc, "actionProc", 5, 256,
+      "sig=" + sig + "; ok=0; failed=0; "
+      + "for t in " + pairs.join(" ") + "; do "
+      + "pid=${t%%:*}; want=${t##*:}; "
+      + "raw=$(/usr/bin/head -c 4096 /proc/${pid}/stat 2>/dev/null) || continue; "
       + "start=$(printf '%s\\n' \"$raw\" | /usr/bin/awk '{ if (match($0, /\\) /)) { rest=substr($0, RSTART+2); split(rest, a, \" \"); print a[20]; } }'); "
-      + "[ \"$start\" = \"$want\" ] || exit 2; "
-      + "exec /usr/bin/kill \"$sig\" \"$pid\"")
-    actionMessage = (pendingForceKill ? "Force-killing " : "Terminating ")
-      + clipPlain(pendingProcess && pendingProcess.command || "process", 128) + " (" + pid + ")…"
+      + "[ \"$start\" = \"$want\" ] || continue; "
+      + "if /usr/bin/kill \"$sig\" \"$pid\"; then ok=$((ok+1)); else failed=$((failed+1)); fi; "
+      + "done; "
+      + "/usr/bin/printf '%s' \"$ok\"; "
+      + "[ \"$ok\" -gt 0 ] && exit 0; [ \"$failed\" -gt 0 ] && exit 1; exit 2")
+    actionMessage = (pendingForceKill ? "Force-killing " : "Terminating ") + pendingActionName() + "…"
     confirmDialog.opened = false
   }
 
@@ -2911,6 +3049,7 @@ Ui.Panel {
   }
 
   onProcessSearchChanged: rebuildProcesses()
+  onProcessGroupByNameChanged: rebuildProcesses()
   onProcessFilterChanged: rebuildProcesses()
   onProcessMemoryModeChanged: {
     rebuildProcesses()
@@ -3294,19 +3433,23 @@ Ui.Panel {
 
   Process {
     id: actionProc
+    stdout: StdioCollector { id: actionOutput; waitForEnd: true }
     stderr: StdioCollector { id: actionError; waitForEnd: true }
     onExited: function(exitCode) {
       var process = root.pendingProcess
-      var name = root.clipPlain(process && process.command || "process", 128)
-      if (exitCode === 0)
+      var name = root.pendingActionName()
+      var signalled = Number(String(actionOutput.text || "").trim()) || 0
+      if (exitCode === 0 && process && process.isGroup && signalled < root.pendingTargets.length)
+        root.actionMessage = (root.pendingForceKill ? "Force-killed " : "Terminated ") + signalled + " of " + name
+      else if (exitCode === 0)
         root.actionMessage = (root.pendingForceKill ? "Force-killed " : "Terminated ") + name
       else if (exitCode === 2)
         root.actionMessage = "Process identity changed; not signalling a reused PID"
       else
         root.actionMessage = "Could not manage process: " + root.clipPlain(actionError.text || "permission denied", 160)
       root.pendingProcess = null
+      root.pendingTargets = []
       root.pendingForceKill = false
-      root.pendingStarttime = ""
       afterActionRefresh.restart()
     }
   }
@@ -3430,12 +3573,11 @@ Ui.Panel {
     Ui.ConfirmDialog {
       id: confirmDialog
       anchors.fill: parent
-      message: root.pendingForceKill
-        ? "Force kill " + String(root.pendingProcess && root.pendingProcess.command || "this process") + " (PID " + String(root.pendingProcess && root.pendingProcess.pid || "") + ")? Unsaved data may be lost."
-        : "Terminate " + String(root.pendingProcess && root.pendingProcess.command || "this process") + " (PID " + String(root.pendingProcess && root.pendingProcess.pid || "") + ")?"
+      message: root.pendingActionPrompt()
       confirmText: root.pendingForceKill ? "Force kill" : "Terminate"
       onCanceled: {
         root.pendingProcess = null
+        root.pendingTargets = []
         root.pendingForceKill = false
         opened = false
       }

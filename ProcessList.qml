@@ -107,6 +107,14 @@ ColumnLayout {
             font.weight: Font.DemiBold
           }
           Item { Layout.fillWidth: true }
+          Ui.Button {
+            text: "Group by name"
+            fontSize: Style.font.caption
+            selected: root.processGroupByName
+            tooltipText: "Show processes with the same name as one row"
+            onClicked: root.setProcessGroupByName(!root.processGroupByName)
+          }
+          Item { implicitWidth: Style.spacing.sm }
           Repeater {
             model: [["All", "all"], ["User", "user"], ["System", "system"]]
             Ui.Button {
@@ -273,10 +281,11 @@ ColumnLayout {
             readonly property bool manageable: root.processCanBeManaged(proc)
             // The tree walks every process, so build it only for the row
             // whose tree is open, not for each row as it scrolls into view.
-            readonly property bool treeOpen: root.processTreePid === String(proc.pid || "")
+            readonly property bool isGroup: proc.isGroup === true
+            readonly property bool treeOpen: !isGroup && root.processTreePid === String(proc.pid || "")
             readonly property var treeRows: treeOpen ? root.processTreeRows(proc.pid) : []
             implicitHeight: rowHeader.implicitHeight
-              + (expanded ? details.implicitHeight + Style.spacing.xs : 0)
+              + (expanded ? (isGroup ? groupDetails.implicitHeight : details.implicitHeight) + Style.spacing.xs : 0)
               + (treeOpen ? treeDetails.implicitHeight + Style.spacing.xs : 0)
             radius: Style.cornerRadius
             color: rowMouse.containsMouse ? Util.alpha(root.barForeground, 0.08) : "transparent"
@@ -305,7 +314,7 @@ ColumnLayout {
                   }
                   Text {
                     Layout.fillWidth: true
-                    text: root.processDisplayName(processRow.proc)
+                    text: root.processDisplayName(processRow.proc) + (processRow.isGroup ? "  ×" + processRow.proc.count : "")
                     textFormat: Text.PlainText
                     color: root.barForeground
                     font.family: Style.font.family
@@ -314,14 +323,14 @@ ColumnLayout {
                   }
                   Text {
                     text: root.processCpuLabel(processRow.proc)
-                    color: root.usageIsUrgent(root.processCpuPercent(processRow.proc)) ? Color.urgent : root.barForeground
+                    color: root.usageIsUrgent(processRow.isGroup ? processRow.proc.cpuMax : root.processCpuPercent(processRow.proc)) ? Color.urgent : root.barForeground
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
                     Layout.preferredWidth: root.processColumnCpuWidth
                   }
                   Text {
-                    text: Model.formatMemory(root.processMemoryKB(processRow.proc))
+                    text: root.processMemoryText(processRow.proc)
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -329,7 +338,7 @@ ColumnLayout {
                     Layout.preferredWidth: root.processColumnMemWidth
                   }
                   Text {
-                    text: String(processRow.proc.pid || "")
+                    text: processRow.isGroup ? "" : String(processRow.proc.pid || "")
                     color: root.mutedText
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
@@ -346,7 +355,9 @@ ColumnLayout {
                   onClicked: function(mouse) {
                     var pid = String(processRow.proc.pid || "")
                     root.captureProcessScroll(true)
-                    if (mouse.button === Qt.RightButton) root.toggleProcessTree(pid)
+                    if (mouse.button === Qt.RightButton) {
+                      if (!processRow.isGroup) root.toggleProcessTree(pid)
+                    }
                     else root.expandedPid = processRow.expanded ? "" : pid
                   }
                 }
@@ -354,7 +365,7 @@ ColumnLayout {
 
               ColumnLayout {
                 id: details
-                visible: processRow.expanded
+                visible: processRow.expanded && !processRow.isGroup
                 Layout.fillWidth: true
                 Layout.leftMargin: Style.spacing.lg
                 Layout.rightMargin: Style.spacing.lg
@@ -406,6 +417,99 @@ ColumnLayout {
                     foreground: Color.urgent
                     bordered: true
                     onClicked: root.requestProcessAction(processRow.proc, true)
+                  }
+                }
+              }
+
+              ColumnLayout {
+                id: groupDetails
+                visible: processRow.expanded && processRow.isGroup
+                Layout.fillWidth: true
+                Layout.leftMargin: Style.spacing.lg
+                Layout.rightMargin: root.processListScrollGutter
+                Layout.bottomMargin: Style.spacing.sm
+                spacing: 0
+
+                Repeater {
+                  model: processRow.expanded && processRow.isGroup ? processRow.proc.members : []
+
+                  RowLayout {
+                    id: memberRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Style.spacing.sm
+                    Text {
+                      Layout.fillWidth: true
+                      text: memberRow.modelData.fullCommand || memberRow.modelData.command || ""
+                      textFormat: Text.PlainText
+                      color: root.mutedText
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      elide: Text.ElideRight
+                    }
+                    Text {
+                      text: root.processCpuLabel(memberRow.modelData)
+                      color: root.usageIsUrgent(root.processCpuPercent(memberRow.modelData)) ? Color.urgent : root.barForeground
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      horizontalAlignment: Text.AlignRight
+                      Layout.preferredWidth: root.processColumnCpuWidth
+                    }
+                    Text {
+                      text: Model.formatMemory(root.processMemoryKB(memberRow.modelData))
+                      color: root.mutedText
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      horizontalAlignment: Text.AlignRight
+                      Layout.preferredWidth: root.processColumnMemWidth
+                    }
+                    Text {
+                      text: String(memberRow.modelData.pid || "")
+                      color: root.mutedText
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      horizontalAlignment: Text.AlignRight
+                      Layout.preferredWidth: root.processColumnPidWidth
+                    }
+                    Ui.Button {
+                      visible: root.processCanBeManaged(memberRow.modelData)
+                      iconText: "󰅖"
+                      iconSize: Style.font.caption
+                      horizontalPadding: Style.spacing.xs
+                      verticalPadding: 0
+                      foreground: Color.urgent
+                      tooltipText: "Terminate PID " + String(memberRow.modelData.pid || "")
+                      onClicked: root.requestProcessAction(memberRow.modelData, false)
+                    }
+                  }
+                }
+
+                RowLayout {
+                  Layout.fillWidth: true
+                  Layout.topMargin: Style.spacing.xs
+                  Text {
+                    Layout.fillWidth: true
+                    text: root.processMemoryIsEstimate(processRow.proc)
+                      ? "≈ Memory counts shared libraries once. Switch to PSS for an exact total."
+                      : "Memory is the PSS total."
+                    color: root.mutedText
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                    wrapMode: Text.WordWrap
+                  }
+                  Ui.Button {
+                    text: "Terminate all"
+                    fontSize: Style.font.caption
+                    foreground: Color.urgent
+                    bordered: true
+                    onClicked: root.requestGroupAction(processRow.proc, false)
+                  }
+                  Ui.Button {
+                    text: "Force kill all"
+                    fontSize: Style.font.caption
+                    foreground: Color.urgent
+                    bordered: true
+                    onClicked: root.requestGroupAction(processRow.proc, true)
                   }
                 }
               }

@@ -58,6 +58,7 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 - `barTooltip`: `false` (default) hides the hover preview. Set `true` to show it. The preview prefers IPv4 so a long IPv6 address does not stretch the bubble.
 - `cpuCoreViewMode`: `bar`, `fill`, or `spark`
 - `pollIntervalMs`: 500–15000 ms (default 3000)
+- `processGroupByName`: `true` shows processes with the same name as one row (default `false`). Also toggled with **Group by name** above the process list.
 - `storageMount`: mount point the storage metric reports, e.g. `"/home"` (default `"/"`). Falls back to `/` when that mount is not found. You can also pick it from the dashboard: right-click the storage tile, then click a mount.
 
 ## Controls
@@ -74,6 +75,12 @@ Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
 | | Click **↻** | Refresh now |
 
 Process list, GPU switching, and layout split follow the original plugin.
+
+### Grouping processes
+
+**Group by name** turns processes that share a name into one row, such as `clang++  ×32`, with their combined CPU and memory. Expand a group to see each process, terminate one, or terminate or force kill them all.
+
+Adding up RSS would count shared libraries once per process. In RSS mode a group's memory is shown as `≈`: each process's private memory plus the largest shared amount once, which lands close to the PSS total. Switch the memory column to PSS (right-click it) for an exact total.
 
 ## Updating and removing
 

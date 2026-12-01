@@ -23,7 +23,9 @@ function instantProcessCpuPercent(pid, utime, stime, deltaSystem, coreCount, pre
   }
 }
 
-// Fields per row: pid, ppid, user, utime, stime, starttime, rss, comm, args.
+// Fields per row: pid, ppid, user, utime, stime, starttime, rss, sharedKB,
+// comm, args. sharedKB is resident memory that can be shared with other
+// processes (file-backed and shmem pages, from /proc/<pid>/statm).
 // PSS is not read here: it makes the kernel walk every process's memory map
 // (hundreds of ms per call). buildProcessPssScript reads it separately.
 function buildProcessRefreshScript(limit) {
@@ -33,7 +35,12 @@ function buildProcessRefreshScript(limit) {
     + "core_count=$(/usr/bin/grep -c '^cpu[0-9]' /proc/stat); "
     + "/usr/bin/printf '__CPU__\\t%s\\t%s\\n' \"$cpu_total\" \"${core_count:-1}\"; "
     + "/usr/bin/ps -eo pid=,ppid=,user:64=,rss=,comm=,args= --delimiter $'\\t' --no-headers --sort=-rss | /usr/bin/head -n " + maxRows + " | "
-    + "/usr/bin/awk -F '\\t' '"
+    + "/usr/bin/awk -F '\\t' -v page_kb=$(( $(/usr/bin/getconf PAGESIZE) / 1024 )) '"
+    + "function read_shared(pid,   f, line, b) {"
+    + "  f=\"/proc/\" pid \"/statm\";"
+    + "  if ((getline line < f) <= 0) { close(f); return 0 }"
+    + "  close(f); split(line, b, \" \"); return b[3] * page_kb"
+    + "}"
     + "function read_stat(pid) {"
     + "  f=\"/proc/\" pid \"/stat\";"
     + "  if ((getline line < f) <= 0) { close(f); return 0 }"
@@ -47,7 +54,7 @@ function buildProcessRefreshScript(limit) {
     + "  if (!read_stat(pid)) next;"
     + "  args=$6; for (i=7; i<=NF; i++) args=args \" \" $i;"
     + "  if (length(args) > " + MAX_ARGS_LENGTH + ") args=substr(args, 1, " + MAX_ARGS_LENGTH + ");"
-    + "  printf \"%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\", pid, $2, $3, utime, stime, starttime, $4, $5, args"
+    + "  printf \"%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\", pid, $2, $3, utime, stime, starttime, $4, read_shared(pid), $5, args"
     + "}'"
 }
 
