@@ -20,6 +20,17 @@ Restart the shell if the bar does not pick it up:
 omarchy restart shell
 ```
 
+### Moving from `lxp.vitals`
+
+Version 1.2.0 changed the plugin ID from `lxp.vitals` to `xuanping.vitals`. An updated copy of the old one no longer matches its bar entry and disappears, so remove it and install again:
+
+```bash
+omarchy plugin remove lxp.vitals --yes
+omarchy plugin add https://github.com/lxp-git/omarchy-vitals.git --enable
+```
+
+Settings kept under the `lxp.vitals` entry in `shell.json` need to be copied to the new one.
+
 ## What this fork changes
 
 | | Original | This fork |
@@ -31,11 +42,11 @@ omarchy restart shell
 
 ## Configuration
 
-Edit the `lxp.vitals` entry in `~/.config/omarchy/shell.json`:
+Edit the `xuanping.vitals` entry in `~/.config/omarchy/shell.json`:
 
 ```json
 {
-  "id": "lxp.vitals",
+  "id": "xuanping.vitals",
   "barMetric": "cpu",
   "barMetrics": ["cpu", "memory", "network"],
   "barTooltip": false,
@@ -75,10 +86,10 @@ Process list, GPU switching, and layout split follow the original plugin.
 ## Updating and removing
 
 ```bash
-omarchy plugin update lxp.vitals
-omarchy plugin disable lxp.vitals
-omarchy plugin enable lxp.vitals
-omarchy plugin remove lxp.vitals --yes
+omarchy plugin update xuanping.vitals
+omarchy plugin disable xuanping.vitals
+omarchy plugin enable xuanping.vitals
+omarchy plugin remove xuanping.vitals --yes
 ```
 
 Disabling or removing this plugin restores the original `vitals` widget to the same bar slot when that plugin is still installed.

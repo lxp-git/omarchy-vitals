@@ -12,7 +12,7 @@ import "ProcessLogic.js" as ProcessLogic
 
 Ui.Panel {
   id: root
-  moduleName: "lxp.vitals"
+  moduleName: "xuanping.vitals"
   manageIpc: false
 
   property var anchorItem: null

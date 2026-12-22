@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "lxp.vitals",
+  "id": "xuanping.vitals",
   "name": "Vitals",
-  "version": "1.1.5",
-  "author": "lxp",
+  "version": "1.2.0",
+  "author": "xuanping",
   "license": "MIT",
   "description": "Omarchy system monitor with several metrics pinned to the bar",
   "kinds": ["bar-widget"],
