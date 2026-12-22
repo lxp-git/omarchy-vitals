@@ -930,7 +930,9 @@ Ui.Panel {
       runBounded(networkInfoProc, "networkInfoProc", 3, capSensors, ["/usr/bin/ip", "-j", "addr", "show", "up", "scope", "global"])
     }
     var now = Date.now()
-    if (expandedModule === "network" || barShows("network") || now - lastNetworkProcessAt >= 15000)
+    // `ss -p` walks every process's descriptors, and the bar shows only
+    // interface totals, so poll it each tick only while its rows are visible.
+    if (expandedModule === "network" || now - lastNetworkProcessAt >= 15000)
       refreshNetworkProcesses()
   }
 
@@ -2254,8 +2256,10 @@ Ui.Panel {
         + "  val=$(/usr/bin/cat \"$dev/gpu_busy_percent\" 2>/dev/null) || continue; "
         + "  /usr/bin/printf '__BUSY__\\t%s\\t%s\\n' \"$(/usr/bin/basename \"$dev\")\" \"$val\"; "
         + "done; "
-        + "/usr/bin/find /proc -maxdepth 3 -user " + currentUser + " -path '/proc/[0-9]*/fdinfo/*' -type f "
-        + "-exec /usr/bin/grep -s -H -E '^(drm-client-id:|drm-pdev:|drm-resident-system|drm-resident-vram|drm-engine-)' {} + 2>/dev/null; "
+        // Only descriptors open on a DRM node have GPU counters. Following the
+        // fd links to them skips reading fdinfo for every open file.
+        + "/usr/bin/find /proc/[0-9]*/fd -maxdepth 1 -user " + currentUser + " -lname '/dev/dri/*' -printf '%hinfo/%f\\n' 2>/dev/null "
+        + "| /usr/bin/xargs -r /usr/bin/grep -s -H -E '^(drm-client-id:|drm-pdev:|drm-resident-system|drm-resident-vram|drm-engine-)'; "
         + "/usr/bin/printf '__GPU__\\t%s\\n' \"$(/usr/bin/date +%s%3N)\"")
     }
     if (String(selected.vendor) === "NVIDIA") {
