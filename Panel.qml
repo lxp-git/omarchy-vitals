@@ -2193,7 +2193,7 @@ Ui.Panel {
         + "  /usr/bin/printf '__BUSY__\\t%s\\t%s\\n' \"$(/usr/bin/basename \"$dev\")\" \"$val\"; "
         + "done; "
         + "/usr/bin/find /proc -maxdepth 3 -user " + currentUser + " -path '/proc/[0-9]*/fdinfo/*' -type f "
-        + "-exec /usr/bin/grep -s -H -E '^(drm-client-id:|drm-pdev:|drm-resident-system|drm-engine-)' {} + 2>/dev/null; "
+        + "-exec /usr/bin/grep -s -H -E '^(drm-client-id:|drm-pdev:|drm-resident-system|drm-resident-vram|drm-engine-)' {} + 2>/dev/null; "
         + "/usr/bin/printf '__GPU__\\t%s\\n' \"$(/usr/bin/date +%s%3N)\"")
     }
     if (String(selected.vendor) === "NVIDIA") {
@@ -2284,8 +2284,10 @@ Ui.Panel {
       var enginesByPid = ({})
       var sharedByBdf = ({})
       var sharedByPid = ({})
+      var vramByPid = ({})
       var seenMemoryClients = ({})
       var seenProcessMemory = ({})
+      var seenProcessVram = ({})
       var seenProcessEngines = ({})
 
       for (var index = 0; index < lines.length; index++) {
@@ -2343,6 +2345,18 @@ Ui.Panel {
           continue
         }
 
+        // Discrete GPUs (amdgpu, xe) report dedicated memory separately.
+        var vram = line.match(/^drm-resident-vram\d*:\s+([0-9.]+)(?:\s+(KiB|MiB|GiB))?$/)
+        if (vram) {
+          var vramScale = vram[2] === "GiB" ? 1073741824 : vram[2] === "MiB" ? 1048576 : vram[2] === "KiB" ? 1024 : 1
+          var processVramKey = activePid + ":" + activeBdf + ":" + clientId
+          if (!seenProcessVram[processVramKey]) {
+            vramByPid[activePid] = (vramByPid[activePid] || 0) + Number(vram[1]) * vramScale
+            seenProcessVram[processVramKey] = true
+          }
+          continue
+        }
+
         var engine = line.match(/^drm-engine-([^:]+):\s+(\d+)\s+ns$/)
         if (!engine) continue
         var engineName = String(engine[1])
@@ -2362,6 +2376,7 @@ Ui.Panel {
       var nextProcessMetrics = ({})
       var allPids = ({})
       for (var sharedPid in sharedByPid) allPids[sharedPid] = true
+      for (var vramPid in vramByPid) allPids[vramPid] = true
       for (var enginePid in enginesByPid) allPids[enginePid] = true
       for (var pid in allPids) {
         var processUsage = intervalMs >= 500
@@ -2371,6 +2386,7 @@ Ui.Panel {
         var previousMetric = processGpuMetricsByPid[pid]
         nextProcessMetrics[pid] = ({})
         if (sharedByPid[pid] !== undefined) nextProcessMetrics[pid].sharedMemoryBytes = sharedByPid[pid]
+        if (vramByPid[pid] !== undefined) nextProcessMetrics[pid].vramUsedBytes = vramByPid[pid]
         if (processUsage >= 0) nextProcessMetrics[pid].usage = processUsage
         else if (previousMetric && previousMetric.usage >= 0) nextProcessMetrics[pid].usage = previousMetric.usage
         nextPreviousPid[pid] = enginesByPid[pid] || ({})
