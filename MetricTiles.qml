@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
 
@@ -31,7 +32,7 @@ ColumnLayout {
               Layout.minimumHeight: root.moduleTileMinimumHeight(tile.modelData)
               Layout.columnSpan: 1
               radius: Style.cornerRadius
-              color: Util.alpha(root.barForeground, 0.075)
+              color: Util.alpha(root.panelForeground, 0.075)
               clip: true
 
               readonly property bool graphable: modelData === "cpu" || modelData === "memory" || modelData === "network" || modelData === "disk" || modelData === "gpu"
@@ -96,7 +97,7 @@ ColumnLayout {
                 anchors.bottomMargin: root.modulesNano ? Style.spacing.xxs : Style.spacing.sm
                 height: root.modulesNano ? 2 : root.modulesMicro ? 2 : root.modulesMinimal ? 2 : root.modulesDense ? 3 : 4
                 radius: 2
-                color: Util.alpha(root.barForeground, 0.2)
+                color: Util.alpha(root.panelForeground, 0.2)
                 z: 2
                 Rectangle {
                   width: parent.width * (tile.modelData === "storage"
@@ -104,7 +105,7 @@ ColumnLayout {
                     : root.gpuMemoryPercent()) / 100
                   height: parent.height
                   radius: parent.radius
-                  color: tile.modelData === "storage" && root.tileValueIsUrgent("storage") ? Color.urgent : Color.accent
+                  color: tile.modelData === "storage" && root.tileValueIsUrgent("storage") ? Commons.Color.urgent : Commons.Color.accent
                 }
               }
 
@@ -143,10 +144,10 @@ ColumnLayout {
                 Text {
                   text: tile.tileCombined
                   color: tile.modelData === "cpu" || tile.modelData === "memory" || tile.modelData === "storage"
-                    ? (root.tileValueIsUrgent(tile.modelData) ? Color.urgent : root.barForeground)
+                    ? (root.tileValueIsUrgent(tile.modelData) ? Commons.Color.urgent : root.panelForeground)
                     : tile.modelData === "gpu" && root.gpuUsage >= 0 && root.usageIsUrgent(root.gpuUsage)
-                    ? Color.urgent
-                    : root.barForeground
+                    ? Commons.Color.urgent
+                    : root.panelForeground
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -190,10 +191,10 @@ ColumnLayout {
                 Text {
                   text: tile.tileCombined
                   color: tile.modelData === "cpu" || tile.modelData === "memory" || tile.modelData === "storage"
-                    ? (root.tileValueIsUrgent(tile.modelData) ? Color.urgent : root.barForeground)
+                    ? (root.tileValueIsUrgent(tile.modelData) ? Commons.Color.urgent : root.panelForeground)
                     : tile.modelData === "gpu" && root.gpuUsage >= 0 && root.usageIsUrgent(root.gpuUsage)
-                    ? Color.urgent
-                    : root.barForeground
+                    ? Commons.Color.urgent
+                    : root.panelForeground
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -222,7 +223,7 @@ ColumnLayout {
                 Text {
                   visible: !root.modulesNano
                   text: tile.tileLabel
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -245,10 +246,10 @@ ColumnLayout {
                 Text {
                   text: tile.tileStat
                   color: tile.modelData === "cpu" || tile.modelData === "memory" || tile.modelData === "storage"
-                    ? (root.tileValueIsUrgent(tile.modelData) ? Color.urgent : root.barForeground)
+                    ? (root.tileValueIsUrgent(tile.modelData) ? Commons.Color.urgent : root.panelForeground)
                     : tile.modelData === "gpu" && root.gpuUsage >= 0 && root.usageIsUrgent(root.gpuUsage)
-                    ? Color.urgent
-                    : root.barForeground
+                    ? Commons.Color.urgent
+                    : root.panelForeground
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -276,7 +277,7 @@ ColumnLayout {
                 z: 2
                 Text {
                   text: tile.heading + (root.barShows(tile.modelData) ? " •" : "") + " " + (root.expandedModule === tile.modelData ? "⌃" : "⌄")
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -285,10 +286,10 @@ ColumnLayout {
                 Text {
                   text: tile.value
                   color: tile.modelData === "cpu" || tile.modelData === "memory" || tile.modelData === "storage"
-                    ? (root.tileValueIsUrgent(tile.modelData) ? Color.urgent : root.barForeground)
+                    ? (root.tileValueIsUrgent(tile.modelData) ? Commons.Color.urgent : root.panelForeground)
                     : tile.modelData === "gpu" && root.gpuUsage >= 0 && root.usageIsUrgent(root.gpuUsage)
-                    ? Color.urgent
-                    : root.barForeground
+                    ? Commons.Color.urgent
+                    : root.panelForeground
                   font.family: Style.font.family
                   font.pixelSize: root.modulesCompact
                     ? Style.font.bodySmall : Style.font.subtitle
@@ -344,7 +345,7 @@ ColumnLayout {
           Layout.fillWidth: true
           implicitHeight: coreContent.implicitHeight + Style.spacing.md * 2
           radius: Style.cornerRadius
-          color: Util.alpha(root.barForeground, 0.075)
+          color: Util.alpha(root.panelForeground, 0.075)
 
           ColumnLayout {
             id: coreContent
@@ -360,7 +361,7 @@ ColumnLayout {
 
               Text {
                 text: "PER-CORE LOAD"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.family: Style.font.family
                 font.pixelSize: Style.font.caption
                 font.weight: Font.DemiBold
@@ -392,11 +393,11 @@ ColumnLayout {
                   readonly property real coreUsage: Number(modelData.usage) || 0
                   readonly property var coreHistory: root.cpuCoreHistory(modelData.id)
                   readonly property real coreTemp: root.cpuCoreTemperature(modelData.id)
-                  readonly property color coreColor: root.usageIsUrgent(coreUsage) ? Color.urgent : Color.accent
+                  readonly property color coreColor: root.usageIsUrgent(coreUsage) ? Commons.Color.urgent : Commons.Color.accent
                   Layout.fillWidth: true
                   Layout.preferredHeight: root.cpuCoreViewMode === "spark" ? Style.space(40) : Style.space(34)
                   radius: Style.cornerRadius
-                  color: Util.alpha(root.barForeground, 0.06)
+                  color: Util.alpha(root.panelForeground, 0.06)
                   clip: true
 
                   MouseArea {
@@ -527,7 +528,7 @@ ColumnLayout {
           Layout.fillWidth: true
           implicitHeight: detailContent.implicitHeight + Style.spacing.md * 2
           radius: Style.cornerRadius
-          color: Util.alpha(root.barForeground, 0.075)
+          color: Util.alpha(root.panelForeground, 0.075)
 
           ColumnLayout {
             id: detailContent
@@ -539,7 +540,7 @@ ColumnLayout {
 
             Text {
               text: root.expandedTitle()
-              color: Color.accent
+              color: Commons.Color.accent
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
               font.weight: Font.DemiBold
@@ -564,7 +565,7 @@ ColumnLayout {
                     spacing: Style.spacing.sm
                     Text {
                       text: detailEntry.modelData.label
-                      color: detailEntry.modelData.highlighted ? Color.accent : root.mutedText
+                      color: detailEntry.modelData.highlighted ? Commons.Color.accent : root.mutedText
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       elide: Text.ElideRight
@@ -572,7 +573,7 @@ ColumnLayout {
                     }
                     Text {
                       text: detailEntry.modelData.value
-                      color: detailEntry.modelData.urgent ? Color.urgent : root.barForeground
+                      color: detailEntry.modelData.urgent ? Commons.Color.urgent : root.panelForeground
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
@@ -607,7 +608,7 @@ ColumnLayout {
 
               Text {
                 text: "GPU PROCESSES"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.family: Style.font.family
                 font.pixelSize: Style.font.caption
                 font.weight: Font.DemiBold
@@ -663,7 +664,7 @@ ColumnLayout {
                   Layout.fillWidth: true
                   implicitHeight: gpuProcessRow.implicitHeight + Style.spacing.xxs * 2
                   radius: Style.cornerRadius
-                  color: gpuProcessMouse.containsMouse ? Util.alpha(root.barForeground, 0.06) : "transparent"
+                  color: gpuProcessMouse.containsMouse ? Util.alpha(root.panelForeground, 0.06) : "transparent"
 
                   RowLayout {
                     id: gpuProcessRow
@@ -677,7 +678,7 @@ ColumnLayout {
                     Text {
                       text: gpuProcessTile.modelData.name
                       textFormat: Text.PlainText
-                      color: root.barForeground
+                      color: root.panelForeground
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       elide: Text.ElideRight
@@ -685,7 +686,7 @@ ColumnLayout {
                     }
                     Text {
                       text: root.gpuProcessUsageText(gpuProcessTile.modelData.usage)
-                      color: root.usageIsUrgent(gpuProcessTile.modelData.usage) ? Color.urgent : root.barForeground
+                      color: root.usageIsUrgent(gpuProcessTile.modelData.usage) ? Commons.Color.urgent : root.panelForeground
                       font.family: Style.font.family
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight

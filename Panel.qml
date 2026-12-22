@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
 import "GpuLogic.js" as GpuLogic
@@ -198,11 +199,14 @@ Ui.Panel {
   readonly property int processJumpInset: Style.space(1)
   readonly property string processTreeFontFamily: "Liberation Mono"
   readonly property bool processListHasScrolled: processListScrollLocked
-  // Color.muted is often too dark on themed panels; lift it toward bar text.
+  // barForeground contrasts with the wallpaper behind a transparent bar. The
+  // panel has its own background, so its text needs the popup color instead.
+  readonly property color panelForeground: Commons.Color.popups.text
+  // Color.muted is often too dark on themed panels; lift it toward panel text.
   readonly property color mutedText: Qt.rgba(
-    Color.muted.r * 0.18 + barForeground.r * 0.82,
-    Color.muted.g * 0.18 + barForeground.g * 0.82,
-    Color.muted.b * 0.18 + barForeground.b * 0.82,
+    Commons.Color.muted.r * 0.18 + panelForeground.r * 0.82,
+    Commons.Color.muted.g * 0.18 + panelForeground.g * 0.82,
+    Commons.Color.muted.b * 0.18 + panelForeground.b * 0.82,
     1)
   property int splitterDelta: 0
   readonly property int displayedModuleGridHeight: Math.max(minimumModuleGridHeight, Math.min(560, moduleGridHeight + splitterDelta))
@@ -551,10 +555,10 @@ Ui.Panel {
   }
 
   function graphStrokeColor(moduleName, values, opacity) {
-    var color = Color.accent
+    var color = Commons.Color.accent
     if (moduleName === "cpu" || moduleName === "memory" || moduleName === "gpu") {
       var latest = values && values.length ? values[values.length - 1] : 0
-      if (usageIsUrgent(latest)) color = Color.urgent
+      if (usageIsUrgent(latest)) color = Commons.Color.urgent
     }
     return Util.alpha(color, opacity)
   }
@@ -3346,7 +3350,7 @@ Ui.Panel {
             Text {
               Layout.fillWidth: true
               text: root.cpuModel || "Vitals"
-              color: root.barForeground
+              color: root.panelForeground
               font.family: Style.font.family
               font.pixelSize: Style.font.subtitle
               font.weight: Font.DemiBold

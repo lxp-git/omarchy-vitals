@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
 
@@ -27,7 +28,7 @@ ColumnLayout {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             height: 1
-            color: Util.alpha(root.barForeground, 0.24)
+            color: Util.alpha(root.panelForeground, 0.24)
           }
 
           Ui.PanelToolTip {
@@ -40,7 +41,7 @@ ColumnLayout {
             anchors.centerIn: parent
             visible: splitMouse.containsMouse || splitMouse.pressed
             text: "↕"
-            color: Color.accent
+            color: Commons.Color.accent
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
           }
@@ -101,7 +102,7 @@ ColumnLayout {
           spacing: Style.spacing.xs
           Text {
             text: root.processCountLabel
-            color: Color.accent
+            color: Commons.Color.accent
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             font.weight: Font.DemiBold
@@ -269,9 +270,9 @@ ColumnLayout {
               + (expanded ? details.implicitHeight + Style.spacing.xs : 0)
               + (treeOpen ? treeDetails.implicitHeight + Style.spacing.xs : 0)
             radius: Style.cornerRadius
-            color: rowMouse.containsMouse ? Util.alpha(root.barForeground, 0.08) : "transparent"
+            color: rowMouse.containsMouse ? Util.alpha(root.panelForeground, 0.08) : "transparent"
             border.width: rowMouse.containsMouse ? 1 : 0
-            border.color: Util.alpha(Color.accent, 0.4)
+            border.color: Util.alpha(Commons.Color.accent, 0.4)
             clip: true
 
             ColumnLayout {
@@ -297,14 +298,14 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: root.processDisplayName(processRow.modelData)
                     textFormat: Text.PlainText
-                    color: root.barForeground
+                    color: root.panelForeground
                     font.family: Style.font.family
                     font.pixelSize: Style.font.bodySmall
                     elide: Text.ElideRight
                   }
                   Text {
                     text: root.processCpuLabel(processRow.modelData)
-                    color: root.usageIsUrgent(root.processCpuPercent(processRow.modelData)) ? Color.urgent : root.barForeground
+                    color: root.usageIsUrgent(root.processCpuPercent(processRow.modelData)) ? Commons.Color.urgent : root.panelForeground
                     font.family: Style.font.family
                     font.pixelSize: Style.font.caption
                     horizontalAlignment: Text.AlignRight
@@ -385,7 +386,7 @@ ColumnLayout {
                     visible: processRow.manageable
                     text: "Terminate"
                     fontSize: Style.font.caption
-                    foreground: Color.urgent
+                    foreground: Commons.Color.urgent
                     bordered: true
                     onClicked: root.requestProcessAction(processRow.modelData, false)
                   }
@@ -393,7 +394,7 @@ ColumnLayout {
                     visible: processRow.manageable
                     text: "Force kill"
                     fontSize: Style.font.caption
-                    foreground: Color.urgent
+                    foreground: Commons.Color.urgent
                     bordered: true
                     onClicked: root.requestProcessAction(processRow.modelData, true)
                   }
@@ -411,7 +412,7 @@ ColumnLayout {
 
                 Text {
                   text: "PROCESS TREE"
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                   font.weight: Font.DemiBold
@@ -421,7 +422,7 @@ ColumnLayout {
                   visible: processRow.treeRows.length > 0
                   text: processRow.treeRows.length ? root.processTreeBlockTextFromRows(processRow.treeRows) : ""
                   textFormat: Text.PlainText
-                  color: root.barForeground
+                  color: root.panelForeground
                   font.family: root.processTreeFontFamily
                   font.pixelSize: Style.font.caption
                   lineHeight: 1

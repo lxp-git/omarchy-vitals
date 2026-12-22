@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 BarWidget {
@@ -156,7 +157,7 @@ BarWidget {
             if (!panelLoader.item) return ""
             return panelLoader.item.barIcon(slot.modelData) + " " + panelLoader.item.barMetricValueFromSnapshot(slot.modelData)
           }
-          color: root.bar ? root.bar.barForeground : Color.foreground
+          color: root.bar ? root.bar.barForeground : Commons.Color.foreground
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           renderType: Text.NativeRendering
