@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "xuanping.vitals",
   "name": "Vitals",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "xuanping",
   "license": "MIT",
   "description": "Omarchy system monitor with several metrics pinned to the bar",

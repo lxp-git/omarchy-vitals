@@ -2886,12 +2886,18 @@ Ui.Panel {
       return
     }
     var sig = pendingForceKill ? "-KILL" : "-TERM"
+    // The inode of a process's pidfd is never reused, unlike its PID. Take it
+    // first, then check the start time: a match means the inode belongs to the
+    // selected process. kill signals through a pidfd only if the inode still
+    // matches, so a PID reused at any point is refused rather than signalled.
     runBoundedShell(actionProc, "actionProc", 2, 256,
       "pid=" + pid + "; want=" + starttime + "; sig=" + sig + "; "
+      + "inode=$(/usr/bin/getino --pidfs \"$pid\") || exit 1; "
+      + "[[ $inode =~ ^[0-9]+$ ]] || exit 1; "
       + "raw=$(/usr/bin/head -c 4096 /proc/${pid}/stat) || exit 1; "
       + "start=$(printf '%s\\n' \"$raw\" | /usr/bin/awk '{ if (match($0, /\\) /)) { rest=substr($0, RSTART+2); split(rest, a, \" \"); print a[20]; } }'); "
       + "[ \"$start\" = \"$want\" ] || exit 2; "
-      + "exec /usr/bin/kill \"$sig\" \"$pid\"")
+      + "exec /usr/bin/kill \"$sig\" \"$pid:$inode\"")
     actionMessage = (pendingForceKill ? "Force-killing " : "Terminating ")
       + clipPlain(pendingProcess && pendingProcess.command || "process", 128) + " (" + pid + ")…"
     confirmDialog.opened = false

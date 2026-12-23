@@ -98,6 +98,7 @@ Disabling or removing this plugin restores the original `vitals` widget to the s
 
 - [Omarchy](https://omarchy.org/) with Quickshell
 - Standard Linux procfs/sysfs (`/proc`, `/sys`)
+- Linux 6.9 and util-linux 2.42 or newer (`getino`, `kill`) to end a process; Omarchy ships both
 - Optional: `/usr/bin/nvidia-smi` or `/usr/bin/intel_gpu_top` (`intel-gpu-tools`) for GPU details
 
 No extra packages, D-Bus services, or privileged helpers. Optional Intel GPU usage reads `/usr/bin/intel_gpu_top` only. This plugin does not install packages or change file capabilities. External tools run from `/usr/bin` in a cleared environment and a dedicated process group, with timeouts, output caps, and TERM then KILL teardown.
